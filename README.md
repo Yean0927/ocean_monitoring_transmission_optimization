@@ -19,6 +19,8 @@
 
 ## 环境和运行
 
+各子实验的 Bash 入口集中在 [`scripts/`](scripts/README.md)。例如，缓存容量扫描用 `scripts/cache-capacity.sh`，七种缓存策略的包级对照用 `scripts/cache-priority.sh`。
+
 ```sh
 cd /Users/yean/program/海洋监测/ocean
 python3 -m venv .venv
