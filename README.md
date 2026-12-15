@@ -13,6 +13,12 @@
 | 第 5 章 | [FIFO 容量](03_cache_mechanism/cache_capacity_experiments/experiment_report.md)与[优先级策略](03_cache_mechanism/priority_experiments/experiment_report.md) | [包级缓存](03_cache_mechanism/README.md) |
 | 第 6 章 | [八组系统消融](04_ablation_experiments/reports/system_ablation_final_rto_fixed_five_seeds_report.md)与[五种子结果](04_ablation_experiments/results/final_five_seeds/) | [系统仿真](04_ablation_experiments/system_20260928/README.md) |
 
+## 补充实验与第六章选型依据
+
+[先分片后压缩](02_file_compression/text_compression/packet_compression/README.md)恢复了逐包压缩的代码、实验报告和 36 项选型。运行 `bash scripts/text-packet-compression.sh --verify-only` 可从原文和归档测量复核。
+
+第六章的[编码器来源](04_ablation_experiments/system_20260928/README.md#压缩算法来源)可单独核查。文本沿用历史 CD 五算法优化结果，1448 B 用于压缩后分片。视频与附表 3 的 2 Mbps 列逐文件一致。第四章七算法实验仍使用原入口。
+
 ## 七算法文本实验
 
 在仓库根目录运行。数据集包括三份气象及波浪表和三份海流日志。Docker 和本机复测共用一套整文件实现，比较 LZ4、ZSTD-3、Gzip、Gorilla、Chimp、Parquet+ZSTD 和 Parquet+Snappy。每份文件独立测五次，D4 三份日志等权汇总。4096 B 用于统计压缩后的传输分片数量。

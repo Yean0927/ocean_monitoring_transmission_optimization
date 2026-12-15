@@ -3,6 +3,7 @@
 | 输入 | 使用位置 | 说明 |
 |---|---|---|
 | [text_files](text_files/) | §4.2、§4.5、第 6 章 | 共六份原始文件。D1、D2、D3 各一份，D4 有三份海流日志 |
+| [五算法历史数据](compression_reference_results/README.md) | 补充实验与第 6 章 | 实验 A 按包压缩，历史 CD 提供系统文本编码器的选型依据 |
 | [八张参考帧](../02_file_compression/image_compression/image_compression/screenshots/) | §4.4 | 八个 MP4 视频各一张。文件名和 SHA-256 见[输入清单](../02_file_compression/image_compression/image_compression/provenance/input-manifest.csv) |
 | [images](images/) | 第 6 章 | 九段视频各取一帧，含 MKV。生成系统载荷时按图片大小选中位数 258,715 B。抽帧信息见 [frame_metadata.tsv](images/frame_metadata.tsv) |
 | `video_samples/` | §4.3、§4.6、第 6 章 | 八个 MP4、一个 MKV。视频原件单独存放，Git 只记录[文件名及 SHA-256](video_samples.sha256) |

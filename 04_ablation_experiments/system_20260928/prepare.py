@@ -20,6 +20,7 @@ import pandas as pd
 import pyarrow.parquet as pq
 from PIL import Image
 from xgboost import XGBClassifier
+from verify_codec_sources import SOURCE_NOTE
 
 HERE = Path(__file__).resolve().parent
 ROOT = OCEAN_ROOT
@@ -35,6 +36,7 @@ from actual_image_codec import encode_image
 STREAMS = ['D1','D2','D3','D4','V1','I1']
 PERIODS = [12.,12.,.02,120.]
 WAITS = [120.,300.,1.,1800.]
+# 2 Mbps, Appendix 3. These are the two S1 exceptions to the S2 default.
 VIDEO_SCHEMES = {'2019-05-30_18.50.28.mkv':'S1','4412e5bfafeaa07161d2082422e349e1.mp4':'S1'}
 TABLE_RATES_MBPS = [0.000050665,0.000028665,0.0512,0.0000694,1.667848,0.413944]
 TABLE_UDP_PACKET_BYTES = [76,43,128,1041,1472,1472]
@@ -51,6 +53,7 @@ class Preparation:
         self.assets=self.out/'assets'; self.assets.mkdir(exist_ok=True)
         self.items=[]; self.events=[]; self.measurements={}; self.generated=np.zeros(6)
 
+    # Historical CD winners at 2 Mbps, CPU label 100, post-compression fragment size 1448 B.
     def text_encode(self, ds, raw):
         start=time.perf_counter(); sid=ds.dataset_id[:2]
         if sid in ('D1','D3'):
@@ -312,4 +315,5 @@ if __name__=='__main__':
             args.ffmpeg = get_ffmpeg_exe()
         except ImportError:
             p.error('Install imageio-ffmpeg or specify an FFmpeg executable with --ffmpeg.')
+    print(SOURCE_NOTE, flush=True)
     Preparation(args).run()

@@ -4,6 +4,10 @@
 
 本目录 `results/` 中的 CSV 来自 macOS ARM 复测，`cpu_limit` 为 `macOS-arm64-unlimited`。文件名中的 Docker 表示沿用同一套程序。原项目保留了 x86 Docker 各档的报告汇总，未找到完整的逐次测量 CSV。
 
+## 历史分片实验
+
+[先分片后压缩复现](packet_compression/README.md)和[实验报告](packet_compression/experiment_report.md)包含 512、1448、4096 B 三档逐包压缩及历史批量对照。两套五算法结果见[数据索引](../../data/compression_reference_results/README.md)。[第六章](../../04_ablation_experiments/system_20260928/README.md#压缩算法来源)采用批量优化实验的选型。以下命令仅用于第四章七算法。
+
 ## 核验已有测量
 
 只重新汇总时，Python 标准库即可处理归档的 140 条数据集记录与 105 条 D4 逐文件记录。下面的命令会创建独立的输出目录，两个 `cmp` 均应成功。

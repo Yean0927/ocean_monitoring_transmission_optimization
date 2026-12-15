@@ -12,6 +12,39 @@
 - 压缩产物由实际代码生成并校验，prepared 保留对应实测压缩/解压缩时间。N1 校验组装原文，N3 校验传输载荷，并按该对象处理时间回放解压缩。不是用报告平均压缩比替代数据。
 - 模型预先为每个文件、每个链路状态生成预测，仿真按发送时刻读取对应状态结果；不是在线测量网络后再次调用模型。组间使用相同源事件与链路轨迹；种子控制链路随机丢包。
 
+## 压缩算法来源
+
+系统消融采用**预先选定的编码器**。先确定数据流或视频文件对应的算法，再由 [prepare.py](prepare.py) 对实际组装内容编码、校验和计时。启用压缩的各组共享[同一份清单](prepared/codec-measurements.json)。仿真按该清单回放载荷和耗时，未在发送时逐个试算候选方案。
+
+### 文本
+
+依据完整仓库 `bd42339c` 的 `04_ablation_experiments/results/final_five_seeds/seed-31/report.md` 第 125–126 行，取[历史 CD 五算法选型表](../../data/compression_reference_results/compression_experiment_CD_optimized_cpu100/best_algorithm_by_scenario.csv)中 `bandwidth_mbps=2`、`cpu_limit=100`、`packet_size=1448` 的四行。历史报告中的 `sample_results/` 对应本仓库的 `data/compression_reference_results/`。CD 表合并了列式编码优化和时间序列优化结果。
+
+[时延明细](../../data/compression_reference_results/compression_experiment_CD_optimized_cpu100/end_to_end_results.csv)包含 Gzip、Gorilla、Chimp、Parquet+ZSTD 和 Parquet+Snappy。各数据集在校验通过的候选中选择压缩、传输、解压耗时之和最小者。下表时间仅用于追溯选型，系统按组装后的内容重新测量。
+
+| 数据流 | 历史选择 | 选型时的总时延 | 系统使用的实现 |
+|---|---|---:|---|
+| D1 大浮标气象 | Parquet+ZSTD | 42.781 s | ZSTD 级别 6，字典编码 |
+| D2 UTF-16 气象 | Gzip | 5.191 s | 级别 6，按原始字节校验 |
+| D3 波浪传感器 | Parquet+ZSTD | 1.935 s | ZSTD 级别 6，每行组最多 65,536 行 |
+| D4 海流日志 | Chimp | 1.647 s | Python 实现，每段最多 1,024 条 ADCP 观测，无有效观测时回退 Gzip |
+
+**1448 B 是压缩后的传输分片大小。** Gzip 和 Parquet 处理整文件，时序方法处理数值序列，具体参数见[逐算法配置](../../data/compression_reference_results/compression_experiment_CD_optimized_cpu100/best_config_by_algorithm_scenario.csv)。[先分片后压缩实验 A](../../02_file_compression/text_compression/packet_compression/experiment_report.md)在压缩前分包，作为单独对照。PDF 第四章[七算法复测](../../02_file_compression/text_compression/experiment_report.md)也单独选优，表 4-3 在 2 Mbps 下的 D2、D4 分别为 Parquet+ZSTD、Gzip。第六章沿用历史 CD 的选择。整文件测得的优势不保证适用于本章小批量数据。
+
+### 视频和图片
+
+视频沿用 2 Mbps 的逐文件配置。按文件名核对[不限额宿主机 5.6.1 节](../../02_file_compression/weak_cpu_docker/experiment_report_without_decode.md#561-host-16c-unlimitedv)和 PDF 附表 3，九段均一致。按附表 3 编号，文件 1 和 7 用 S1（H.264 降码率），文件 2–6、8、9 用 S2（H.265）。表 4-8 的编号顺序有差异，程序按文件名匹配。附表 3 的选型时延只计编码和传输，第六章的送达时间计至接收、校验和解码完成。
+
+图片使用 `prepare.py` 中预设的 JPEG Q75 优化编码，输入为九张 PNG 中原始大小居中的一张。该配置是系统实验的候选设置，未按第四章图片时延排名选取。
+
+### 只核对编码器
+
+```bash
+python3 04_ablation_experiments/system_20260928/verify_codec_sources.py
+```
+
+脚本从历史 CD 的 20 行明细复算四项选择，并将四类文本和九段视频逐项与系统清单比对。视频依据归档报告中的逐文件选型，未重测视频耗时。也可用 `--prepared 路径` 将另一份完整清单与上述历史选择比较。
+
 ## 八组定义
 
 | 组别 | 协议选择 | 压缩 | 文件等待队列 |
@@ -38,7 +71,7 @@
 
 ## 复现命令
 
-在仓库根目录执行以下命令，用 Python 标准库校验 40 次归档运行。这个步骤只读轨迹和准备清单，无需视频或 ns-3。
+在仓库根目录执行以下命令，用 Python 标准库校验 40 次归档运行。默认输入下，命令先核对历史文本明细、视频报告和系统编码清单，再核验轨迹，无需原始视频或 ns-3。使用自定义 `--prepared` 时保留原来的轨迹核验流程。
 
 ```sh
 bash scripts/system-ablation-five-seeds.sh --verify-only

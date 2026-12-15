@@ -8,6 +8,7 @@ import statistics
 import subprocess
 import sys
 from audit_results import VARIANTS, audit_seed, read_csv
+from verify_codec_sources import SOURCE_NOTE, verify_codec_sources
 
 HERE = Path(__file__).resolve().parent
 OCEAN = next(p for p in HERE.parents if (p/'.ocean-root').is_file())
@@ -56,6 +57,7 @@ def aggregate(results, seeds):
     write_csv(results/'data-type-success-five-seed.csv',category_table)
     table=['# 五种子重复实验汇总','',
         f'种子 {", ".join(map(str,seeds))}；8 组 × {len(seeds)} 个种子。以下为各次按原始字节加权的指标的算术均值 ± 样本标准差。', '',
+        SOURCE_NOTE, '',
         '| 组别 | 成功送达率 (%) | 拒收/淘汰率 (%) | 待完成率 (%) | 受限平均送达时间 (s) |',
         '|:--|--:|--:|--:|--:|']
     for row in overall:
@@ -82,6 +84,11 @@ def main():
     parser.add_argument('--audit-output',type=Path)
     args=parser.parse_args()
     if len(args.seeds)<2 or len(set(args.seeds))!=len(args.seeds):parser.error('Provide at least two distinct seeds.')
+    if args.prepared.resolve() == (HERE / 'prepared').resolve():
+        if args.verify_only:
+            verify_codec_sources(args.prepared)
+        else:
+            print(SOURCE_NOTE, flush=True)
     verify=args.verify_only or args.aggregate_only
     results=(args.results or SAVED_RESULTS).resolve() if verify else (args.output or OCEAN/'runs/system_ablation_five_seeds').resolve()
     if not verify:

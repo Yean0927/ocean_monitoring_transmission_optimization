@@ -37,6 +37,15 @@ done
 
 [文本复现说明](../02_file_compression/text_compression/README.md)包含本机复测、图 3 和图 4 的绘制及已有测量汇总。仅需启动单个容器时可用 `bash scripts/weak-cpu-text.sh 4C-0.8V`。原报告中的 512 MB 和 1 GB 退出记录对应 `4C-0.2V`、`4C-0.4V`，请勿将其作为 2 GB 完成档。
 
+### 补充实验　先分片后压缩
+
+[实验 A](../02_file_compression/text_compression/packet_compression/README.md)先按完整记录分包，再独立压缩各包。第一条命令核验历史测量，第二条使用 PyArrow 和 Python 时序后端做小样本测试。完整归档使用 Rust 时序后端，构建方法见实验说明。
+
+```bash
+bash scripts/text-packet-compression.sh --verify-only
+bash scripts/text-packet-compression.sh --numeric-codec-backend python --max-packets 2
+```
+
 ### 视频和图片
 
 - [普通视频](../02_file_compression/video_compression/experiment_report.md)使用 `bash scripts/video-compression.sh --packet-sizes 4096`。需在 `data/video_samples/` 提供九段视频，并准备支持 libx264、libx265、libaom-av1 的 FFmpeg。可用 `FFMPEG` 指定程序路径。
@@ -56,7 +65,9 @@ bash scripts/cache-priority.sh
 
 ## 7.5　系统消融
 
-核验已交付表 6-1 和表 6-2 时，从根目录运行以下命令。第一条核查每次仿真的轨迹，第二条独立读取 40 份逐文件 CSV 复算两张表。这两步无需 ns-3 或原始视频。
+[压缩算法来源](../04_ablation_experiments/system_20260928/README.md#压缩算法来源)列出四类文本与九段视频的映射。文本沿用历史 CD 五算法在 2 Mbps、CPU 标签 100、压缩后传输分片 1448 B 下的结果，视频逐文件对应附表 3 的 2 Mbps 列。可运行 `python3 04_ablation_experiments/system_20260928/verify_codec_sources.py` 单独核对。
+
+核验已交付表 6-1 和表 6-2 时，从根目录运行以下命令。第一条先核验归档编码器选型，再核查每次仿真的轨迹，第二条独立读取 40 份逐文件 CSV 复算两张表。这两步无需 ns-3 或原始视频。
 
 ```bash
 bash scripts/system-ablation-five-seeds.sh --verify-only

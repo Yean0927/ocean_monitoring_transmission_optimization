@@ -11,6 +11,7 @@ OCEAN_NS3 = Path(os.environ.get('OCEAN_NS3_ROOT', str(OCEAN_ROOT / 'ns-3.42'))).
 import argparse, csv, hashlib, json, math, statistics, subprocess, sys, time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from verify_codec_sources import SOURCE_NOTE
 
 HERE=Path(__file__).resolve().parent
 ROOT=OCEAN_ROOT
@@ -190,6 +191,7 @@ def summarize(output):
       f'- 链路采用第一阶段 seed=31、0.5 min 间隔的 121 个原始状态，逐状态更新，无均值替代。源数据生成于前 {horizon:g} s；本报告只计入该截止时刻的结果。',
       '- 组装：D1/D2/D3/D4 最长等待为 120/300/1/1800 s，原文件大小为大小上限。文本保留本地真实行内容与行长，按每流目标 Mbps 对累计原始字节节奏调度，源文件耗尽后循环回放；表头按批次携带。5 个文本传感器按给定的 Mbps 合并为每类 1 路总源流，没有单独建立每台传感器的连接或队列。',
       '- 图片：九图原始大小中位数对应的真实 PNG（258715 B），每 5 s 一张；JPEG-Q75-optimize 是本轮候选配置，没有声称最优。视频：九个实际文件顺序循环，按 1.667848 Mbps（208481 B/s）送入 N1，收齐一个完整源片段后编码；本轮沿用既有 2 Mbps 配置的 S1/S2 文件选择。',
+      '- ' + SOURCE_NOTE,
       '- 本组使用 `prepared/codec-measurements.json` 记录的实测载荷大小及处理时间。',
       '- 系统实验的文本编码采用 D1/D3 Parquet+ZSTD level 6，D2 gzip level 6，D4 Chimp 语义 ADCP、1024 行分段的 Python 实现。耗时随准备输入的机器和编码器版本变化。',
       '- 编解码对每份不同原始内容实际执行、写出产物并验证。相同内容重复出现时复用其实际编码字节及该内容的实测耗时；没有使用旧报告比率或平均比率。ns-3 按 N1 收齐时刻触发对应编码时延，传输真实产物，并在 N3 校验完整字节。',

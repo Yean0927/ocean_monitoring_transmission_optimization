@@ -30,6 +30,7 @@
 本章比较八组系统配置在同一批文件和链路条件下的表现。交付版的表 6-1、图 6 和表 6-2 沿用原始运行记录。本次复核独立计算统计量，保留原仿真、载荷、模型和计时记录。
 
 - **输入相互独立。** 第五章用 UDP 分块比较缓存策略。第六章从 [prepared](../system_20260928/prepared/) 读取独立的源事件、文件清单、协议预测与链路时序。两章的链路 CSV 内容一致。第五章的容量扫描表、优先级结果和数据生成程序均不参与第六章计算。第六章按 208,481 B/s 生成视频数据，收齐一个完整视频后再处理。
+- **编码器来源。** [历史 CD 五算法选型](../../data/compression_reference_results/compression_experiment_CD_optimized_cpu100/best_algorithm_by_scenario.csv)按 2 Mbps、CPU 标签 100、压缩后分片 1448 B 选出 D1 至 D4 的算法。[逐包压缩](../../02_file_compression/text_compression/packet_compression/experiment_report.md)只作对照。九段视频按文件名均与附表 3 的 2 Mbps 列相符。图片使用预设 JPEG Q75。详见[复现说明和核验方法](../system_20260928/README.md#压缩算法来源)。
 - **压缩使用实测清单。** [编码测量](../system_20260928/prepared/codec-measurements.json)中的 D1、D3 使用 Parquet+ZSTD，D2 使用 Gzip，D4 使用 Chimp。九段视频中两段使用 S1，七段使用 S2。系统按文件回放实测编解码时间。D2、D4 和七段视频的配置与第四章普通主机 2 Mbps 的最优方案有差异，系统结果不代表逐项采用第四章最优方案的收益。
 - **缓存使用文件优先级。** 有缓存组使用 50 MB 等待队列。第五章按 D3、D4、D1、D2、I1、V1 给分块排序。第六章的 [MaxF 计算](../system_20260928/system-ablation.cc)以完整文件为单位，Zipf 指数为 1.5，编号依次为 D1、D2、D3、D4、V1、I1，并按实际传输字节与原始字节之比修正业务负载。
 - **结论范围。** 本批[链路](../system_20260928/prepared/link.csv)的瓶颈容量固定为 2 Mbps，往返时延与丢包率变化。五个种子下，FULL 共 21,835 次发送决策均选中 QUIC BBR。与禁用协议选择组的差异包含协议实现差异。现有记录无法单独验证在线切换或临时断链后的恢复收益。

@@ -34,5 +34,6 @@ runs/
 !/data/images/*.png
 !/02_file_compression/image_compression/image_compression/screenshots/*.png
 !/02_file_compression/image_compression/image_compression/results/validation-run/encoded/*
+!/02_file_compression/text_compression/packet_compression/images/*.png
 !/02_file_compression/text_compression/results/figures/*.png
 !/02_file_compression/text_compression/results/figures/*.pdf
