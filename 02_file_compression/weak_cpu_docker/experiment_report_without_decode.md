@@ -2,6 +2,8 @@
 
 本报告保留技术报告表 4-7、表 4-8 和附表 3 对应的汇总结果。原项目中未找到这些实验完整的逐次测量 CSV。下文列出的输出文件可通过复跑生成。文本采用整文件七算法对照。视频按表 4-8 的历史口径，将编码和传输相加，离线解码耗时单独记录。[普通视频实验](../video_compression/experiment_report.md)在表 4-5 中计入了解码耗时。
 
+**D4 海流日志的两种处理方式**　交付版表 4-7 中，D4 将三份日志聚合后压缩。当前七算法脚本按文件分别压缩。见[七种算法的压缩比对照](#d4-聚合压缩与逐文件平均)、[对照 CSV](results/d4_compression_ratios.csv)及[补充说明第 2 页](../../reports/实验参数与结果复核补充说明.pdf)。
+
 ## 1. 复现方法
 
 [七种文本算法的复现步骤](../text_compression/README.md)给出镜像构建、低配和不限额容器及汇总方法。文本比较使用 2、4、10 Mbps，计入压缩、传输与解压时间。低内存退出记录可分别用 `bash scripts/weak-cpu-text.sh 4C-0.2V` 和 `bash scripts/weak-cpu-text.sh 4C-0.4V` 检查。退出码与宿主机及容器运行环境有关。
@@ -99,7 +101,7 @@ done
 | D1_big_buoy_weather | 大型浮标气象文本 |
 | D2_weather_utf16 | 气象 UTF-16 文本 |
 | D3_wave_sensor | 波浪传感器数据 |
-| D4_ocean_current_log | 海流日志数据 |
+| D4_ocean_current_log | 三份海流日志，历史 Docker 实验采用聚合压缩 |
 
 文本压缩对比算法共 7 种，共三类：
 
@@ -125,13 +127,15 @@ done
 |---|---|---|
 | Packet size | 4096 bytes，仅作为压缩后传输分片统计 | 4096 bytes，仅作为视频压缩后传输分片统计 |
 | Bandwidth | 2 Mbps、4 Mbps、10 Mbps | 2 Mbps、4 Mbps、10 Mbps |
-| Compression scope | 整文件处理 | 完整视频重编码 |
+| Compression scope | D1–D3 分别处理，交付版 D4 三份日志合并为一个压缩输入 | 完整视频重编码 |
 | Repeats | 每个数据集 × 算法 × profile 重复 5 次 | 每个视频文件 * 算法 * S0 重复 10 次，S1 重复 10 次，S2 重复 5 次 |
 
 
 ## 4. 端到端最优压缩算法选择情况
 
 ### 4.1 文本压缩算法实验
+
+以下五张表保留[已交付报告](../../reports/海洋观测平台数据传输技术报告最终版.pdf)第 11 页表 4-7 的选型。**各表 D4 行均为聚合压缩**，每次将三份日志合成一个输入，完成压缩后再按 4096 B 统计传输分片。逐文件的补充测量只用于比较压缩比，原选型和计时保持不变。
 
 #### 4.1.1 Host-16C-unlimitedV
 
@@ -140,7 +144,7 @@ done
 | D1_big_buoy_weather | Parquet+ZSTD | Gzip | ZSTD-3 |
 | D2_weather_utf16 | Parquet+ZSTD | ZSTD-3 | ZSTD-3 |
 | D3_wave_sensor | Parquet+ZSTD | Parquet+ZSTD | ZSTD-3 |
-| D4_ocean_current_log | Chimp | Chimp | Parquet+ZSTD |
+| D4_ocean_current_log（聚合压缩） | Chimp | Chimp | Parquet+ZSTD |
 
 #### 4.1.2 4C-0.8V / Raspberry Pi 4 B profile
 
@@ -149,7 +153,7 @@ done
 | D1_big_buoy_weather | Parquet+ZSTD | Gzip | ZSTD-3 |
 | D2_weather_utf16 | Parquet+ZSTD | ZSTD-3 | ZSTD-3 |
 | D3_wave_sensor | Parquet+ZSTD | Parquet+ZSTD | ZSTD-3 |
-| D4_ocean_current_log | Chimp | Chimp | Parquet+ZSTD |
+| D4_ocean_current_log（聚合压缩） | Chimp | Chimp | Parquet+ZSTD |
 
 #### 4.1.3 4C-1.6V / Raspberry Pi 5 profile
 
@@ -158,7 +162,7 @@ done
 | D1_big_buoy_weather | Parquet+ZSTD | Gzip | ZSTD-3 |
 | D2_weather_utf16 | Parquet+ZSTD | ZSTD-3 | ZSTD-3 |
 | D3_wave_sensor | Parquet+ZSTD | Parquet+ZSTD | ZSTD-3 |
-| D4_ocean_current_log | Chimp | Chimp | Parquet+ZSTD |
+| D4_ocean_current_log（聚合压缩） | Chimp | Chimp | Parquet+ZSTD |
 
 #### 4.1.4 4C-0.2V-2GB
 
@@ -167,7 +171,7 @@ done
 | D1_big_buoy_weather | ZSTD-3 | ZSTD-3 | ZSTD-3 |
 | D2_weather_utf16 | ZSTD-3 | ZSTD-3 | ZSTD-3 |
 | D3_wave_sensor | ZSTD-3 | ZSTD-3 | ZSTD-3 |
-| D4_ocean_current_log | Parquet+ZSTD | ZSTD-3 | ZSTD-3 |
+| D4_ocean_current_log（聚合压缩） | Parquet+ZSTD | ZSTD-3 | ZSTD-3 |
 
 #### 4.1.5 4C-0.4V-2GB
 
@@ -176,10 +180,37 @@ done
 | D1_big_buoy_weather | Gzip | ZSTD-3 | ZSTD-3 |
 | D2_weather_utf16 | ZSTD-3 | ZSTD-3 | ZSTD-3 |
 | D3_wave_sensor | Parquet+ZSTD | ZSTD-3 | ZSTD-3 |
-| D4_ocean_current_log | Chimp | Parquet+ZSTD | ZSTD-3 |
+| D4_ocean_current_log（聚合压缩） | Chimp | Parquet+ZSTD | ZSTD-3 |
 
-4C-0.2V-2GB / 4C-0.4V-2GB 规格的环境最优算法选择不同的原因：在这两种弱CPU环境下另外两类压缩算法--基于时序数据压缩算法、基于结构化列式压缩压缩算法的处理时间显著高于Host规格下，详细见附录。
+0.20 和 0.40 vCPU 下的处理开销见本报告第 5.4 节。该节给出四类数据集的平均值，不能从中读出单独的 D4 压缩比。
 
+#### D4 聚合压缩与逐文件平均
+
+**聚合压缩**按三份日志合并后的压缩字节数除以原始总字节数计算，每种算法取五次测量的平均值。下表第二列取自第 5.1–5.3 节，分别对应不限额、0.80 和 1.60 vCPU。三档公布的 D4 压缩比在三位小数精度下一致。原 x86 Docker 逐次测量未完整留存，此列沿用历史汇总精度。
+
+**逐文件平均**采用第四章第 4.2 节的 Apple M5 主机复测记录。三份日志各自独立压缩，先对同一文件的五次压缩比取平均，再对三份日志的均值等权平均，每份权重均为三分之一。共 7 种算法 × 3 份日志 × 5 次，105 条记录均通过相应完整性校验。下表按逐次明细计算，逐文件列与均值列保留六位小数。将最后一列保留三位小数，即可核对原报告第 21 页附表 1 的 D4 压缩比。
+
+| 算法 | 历史聚合（Docker） | 日志 1 | 日志 2 | 日志 3 | 逐文件等权均值（M5） |
+|---|---:|---:|---:|---:|---:|
+| LZ4 | 0.190 | 0.189856 | 0.191820 | 0.188548 | 0.190075 |
+| ZSTD-3 | 0.112 | 0.112443 | 0.114146 | 0.111455 | 0.112681 |
+| Gzip | 0.107 | 0.106920 | 0.109160 | 0.106238 | 0.107439 |
+| Gorilla | 0.131 | 0.132921 | 0.138616 | 0.133349 | 0.134962 |
+| Chimp | 0.085 | 0.101000 | 0.122513 | 0.101396 | 0.108303 |
+| Parquet+ZSTD | 0.107 | 0.108972 | 0.109448 | 0.108262 | 0.108894 |
+| Parquet+Snappy | 0.184 | 0.186594 | 0.187167 | 0.186238 | 0.186666 |
+
+以 Chimp 为例，历史聚合压缩后保留原始大小的约 **8.5%**，三份日志分别压缩后平均保留约 **10.83%**。两组运行环境和处理方式均有区别，不能将全部差值归因于聚合方式，也不能用新均值换算旧表的处理耗时。
+
+| 对照列 | 日志文件 | 原始字节数 |
+|---|---|---:|
+| 日志 1 | [1_ocean_current_log-info-2019-09-29.0.log](../../data/text_files/1_ocean_current_log-info-2019-09-29.0.log) | 2,761,191 |
+| 日志 2 | [2_ocean_current_log-info-2019-09-28.0.log](../../data/text_files/2_ocean_current_log-info-2019-09-28.0.log) | 1,553,772 |
+| 日志 3 | [3_ocean_current_log-info-2019-09-30.0.log](../../data/text_files/3_ocean_current_log-info-2019-09-30.0.log) | 2,758,145 |
+
+**复核方法**　按算法和文件名分组读取 [105 条逐次测量](../text_compression/results/log_file_compression_measurements.csv) 的 `compression_ratio`，按上文顺序取均值。也可在[汇总表](../text_compression/results/docker_codec_comparison.csv)中筛选 `dataset=D4_ocean_current_log`、`file_aggregation=equal_files`，核对 `mean_compression_ratio`。三档带宽共用相同的压缩结果。直接将三个文件的压缩字节数相加再除以原始总字节数会得到按文件大小加权的压缩比。
+
+[当前测量程序](code/run_whole_file_compression_experiment.py)以 `separate_log_files=True` 分别处理日志。按本报告第 1 节复跑时，D4 采用逐文件方式。原表各档位的选型请查第 4.1.1–4.1.5 节。
 
 
 ### 4.2 视频压缩实验结果
@@ -298,6 +329,8 @@ done
 - 压缩吞吐率：原始文件大小 ÷ 压缩时间
 - 解压缩吞吐率：原始文件大小 ÷ 解压时间
 
+第 5.1–5.3 节中 D4 的有效测量数 5 指三份日志聚合后的五次重复。另见[D4 逐文件均值与原表对照](#d4-聚合压缩与逐文件平均)。
+
 ### 5.1 Host-16C-unlimitedV（按数据集）
 
 | 数据集 | 算法 | 有效测量数 | 平均压缩比 | 平均压缩时间 ms | 平均解压时间 ms | 平均压缩吞吐 MB/s | 平均解压吞吐 MB/s |
@@ -323,13 +356,13 @@ done
 | D3_wave_sensor | Chimp | 5 | 0.401 | 241.42 | 12.06 | 10.05 | 201.69 |
 | D3_wave_sensor | Parquet+ZSTD | 5 | 0.192 | 222.51 | 86.38 | 10.92 | 28.20 |
 | D3_wave_sensor | Parquet+Snappy | 5 | 0.248 | 216.49 | 80.50 | 11.21 | 30.27 |
-| D4_ocean_current_log | LZ4 | 5 | 0.190 | 5.43 | 1.29 | 1417.30 | 5402.65 |
-| D4_ocean_current_log | ZSTD-3 | 5 | 0.112 | 7.81 | 2.30 | 867.18 | 2961.96 |
-| D4_ocean_current_log | Gzip | 5 | 0.107 | 49.08 | 7.48 | 138.01 | 903.44 |
-| D4_ocean_current_log | Gorilla | 5 | 0.131 | 174.33 | 8.64 | 38.76 | 781.31 |
-| D4_ocean_current_log | Chimp | 5 | 0.085 | 183.12 | 7.83 | 36.86 | 864.57 |
-| D4_ocean_current_log | Parquet+ZSTD | 5 | 0.107 | 18.06 | 11.51 | 399.17 | 607.21 |
-| D4_ocean_current_log | Parquet+Snappy | 5 | 0.184 | 12.95 | 11.32 | 521.81 | 617.51 |
+| D4_ocean_current_log（聚合压缩） | LZ4 | 5 | 0.190 | 5.43 | 1.29 | 1417.30 | 5402.65 |
+| D4_ocean_current_log（聚合压缩） | ZSTD-3 | 5 | 0.112 | 7.81 | 2.30 | 867.18 | 2961.96 |
+| D4_ocean_current_log（聚合压缩） | Gzip | 5 | 0.107 | 49.08 | 7.48 | 138.01 | 903.44 |
+| D4_ocean_current_log（聚合压缩） | Gorilla | 5 | 0.131 | 174.33 | 8.64 | 38.76 | 781.31 |
+| D4_ocean_current_log（聚合压缩） | Chimp | 5 | 0.085 | 183.12 | 7.83 | 36.86 | 864.57 |
+| D4_ocean_current_log（聚合压缩） | Parquet+ZSTD | 5 | 0.107 | 18.06 | 11.51 | 399.17 | 607.21 |
+| D4_ocean_current_log（聚合压缩） | Parquet+Snappy | 5 | 0.184 | 12.95 | 11.32 | 521.81 | 617.51 |
 
 ### 5.2 4C-0.8V / Raspberry Pi 4 B profile（按数据集）
 
@@ -356,13 +389,13 @@ done
 | D3_wave_sensor | Chimp | 5 | 0.401 | 301.02 | 13.37 | 8.08 | 188.59 |
 | D3_wave_sensor | Parquet+ZSTD | 5 | 0.192 | 263.84 | 102.01 | 9.22 | 23.86 |
 | D3_wave_sensor | Parquet+Snappy | 5 | 0.248 | 271.02 | 113.62 | 8.98 | 21.66 |
-| D4_ocean_current_log | LZ4 | 5 | 0.190 | 6.07 | 1.25 | 1365.29 | 5442.74 |
-| D4_ocean_current_log | ZSTD-3 | 5 | 0.112 | 11.58 | 2.62 | 733.37 | 2600.38 |
-| D4_ocean_current_log | Gzip | 5 | 0.107 | 59.69 | 10.98 | 114.74 | 880.53 |
-| D4_ocean_current_log | Gorilla | 5 | 0.131 | 195.18 | 16.74 | 34.77 | 580.96 |
-| D4_ocean_current_log | Chimp | 5 | 0.085 | 196.01 | 15.42 | 34.48 | 649.48 |
-| D4_ocean_current_log | Parquet+ZSTD | 5 | 0.107 | 28.56 | 16.68 | 266.85 | 529.43 |
-| D4_ocean_current_log | Parquet+Snappy | 5 | 0.184 | 22.02 | 10.02 | 362.17 | 683.69 |
+| D4_ocean_current_log（聚合压缩） | LZ4 | 5 | 0.190 | 6.07 | 1.25 | 1365.29 | 5442.74 |
+| D4_ocean_current_log（聚合压缩） | ZSTD-3 | 5 | 0.112 | 11.58 | 2.62 | 733.37 | 2600.38 |
+| D4_ocean_current_log（聚合压缩） | Gzip | 5 | 0.107 | 59.69 | 10.98 | 114.74 | 880.53 |
+| D4_ocean_current_log（聚合压缩） | Gorilla | 5 | 0.131 | 195.18 | 16.74 | 34.77 | 580.96 |
+| D4_ocean_current_log（聚合压缩） | Chimp | 5 | 0.085 | 196.01 | 15.42 | 34.48 | 649.48 |
+| D4_ocean_current_log（聚合压缩） | Parquet+ZSTD | 5 | 0.107 | 28.56 | 16.68 | 266.85 | 529.43 |
+| D4_ocean_current_log（聚合压缩） | Parquet+Snappy | 5 | 0.184 | 22.02 | 10.02 | 362.17 | 683.69 |
 
 ### 5.3 4C-1.6V / Raspberry Pi 5 profile（按数据集）
 
@@ -389,13 +422,13 @@ done
 | D3_wave_sensor | Chimp | 5 | 0.401 | 232.91 | 12.97 | 10.42 | 195.16 |
 | D3_wave_sensor | Parquet+ZSTD | 5 | 0.192 | 220.24 | 75.53 | 11.02 | 32.19 |
 | D3_wave_sensor | Parquet+Snappy | 5 | 0.248 | 216.13 | 80.48 | 11.23 | 30.26 |
-| D4_ocean_current_log | LZ4 | 5 | 0.190 | 4.26 | 1.23 | 1582.67 | 5565.04 |
-| D4_ocean_current_log | ZSTD-3 | 5 | 0.112 | 7.54 | 2.28 | 894.90 | 2973.29 |
-| D4_ocean_current_log | Gzip | 5 | 0.107 | 45.52 | 6.82 | 148.33 | 991.44 |
-| D4_ocean_current_log | Gorilla | 5 | 0.131 | 159.60 | 8.44 | 42.28 | 800.44 |
-| D4_ocean_current_log | Chimp | 5 | 0.085 | 175.29 | 7.27 | 38.52 | 928.78 |
-| D4_ocean_current_log | Parquet+ZSTD | 5 | 0.107 | 17.84 | 10.69 | 395.23 | 670.28 |
-| D4_ocean_current_log | Parquet+Snappy | 5 | 0.184 | 13.28 | 8.97 | 510.23 | 756.68 |
+| D4_ocean_current_log（聚合压缩） | LZ4 | 5 | 0.190 | 4.26 | 1.23 | 1582.67 | 5565.04 |
+| D4_ocean_current_log（聚合压缩） | ZSTD-3 | 5 | 0.112 | 7.54 | 2.28 | 894.90 | 2973.29 |
+| D4_ocean_current_log（聚合压缩） | Gzip | 5 | 0.107 | 45.52 | 6.82 | 148.33 | 991.44 |
+| D4_ocean_current_log（聚合压缩） | Gorilla | 5 | 0.131 | 159.60 | 8.44 | 42.28 | 800.44 |
+| D4_ocean_current_log（聚合压缩） | Chimp | 5 | 0.085 | 175.29 | 7.27 | 38.52 | 928.78 |
+| D4_ocean_current_log（聚合压缩） | Parquet+ZSTD | 5 | 0.107 | 17.84 | 10.69 | 395.23 | 670.28 |
+| D4_ocean_current_log（聚合压缩） | Parquet+Snappy | 5 | 0.184 | 13.28 | 8.97 | 510.23 | 756.68 |
 
 
 ### 5.4 4C-0.2V / 4C-0.4V 2GB 内存敏感性实验

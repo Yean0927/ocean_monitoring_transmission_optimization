@@ -7,4 +7,4 @@
 
 两版各有三张优先级结果表。请使用 `packet_level_cache_priority_60min_by_stream.csv` 核对全程丢失率。其余两张表分别记录三个区间的总体及分流数据。三个区间属于同一次仿真，不能作为独立重复。容量目录的 `source_data.csv` 取 0 至 120 MB、每隔 20 MB 一个点，供绘图使用。
 
-[输入参数与编译方法](../../03_cache_mechanism/README.md)说明了两版差异。[链路时序](../../03_cache_mechanism/link_conditions/dynamic-link-fluctuation.csv)保持不变。复测结果独立保存，不能与已交付版的数据拼成一张结果表。第六章使用独立的文件级输入。
+[输入参数与编译方法](../../03_cache_mechanism/README.md)说明了两版差异。[链路时序](../../03_cache_mechanism/link_conditions/dynamic-link-fluctuation.csv)保持不变。[容量实验报告](../../03_cache_mechanism/cache_capacity_experiments/experiment_report.md)和[优先级实验报告](../../03_cache_mechanism/priority_experiments/experiment_report.md)按版本对照展示。计算每组指标时只使用该版本的记录。第六章使用独立的文件级输入。

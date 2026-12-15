@@ -7,6 +7,8 @@
 | [FIFO 容量扫描](cache_capacity_experiments/experiment_report.md) | [13 个容量点](../data/cache_reference_results/cache_capacity_experiments/fifo-cache-capacity-scan.csv) | [图 5、附表 4](../data/cache_reference_results/delivered_pdf/cache_capacity_experiments/fifo-cache-capacity-scan.csv) |
 | [优先级调度](priority_experiments/experiment_report.md) | [7 种策略和 6 路数据](../data/cache_reference_results/priority_experiments/packet_level_cache_priority_60min_by_stream.csv) | [表 5-3](../data/cache_reference_results/delivered_pdf/priority_experiments/packet_level_cache_priority_60min_by_stream.csv) |
 
+[补充说明第 3–4 页](../reports/实验参数与结果复核补充说明.pdf)汇总两组参数及结果。交付版中，Priority-SP 的 D4 送达量比 FIFO 多 8 条。按表 5-1 复测后，两组均送达 25 条，详见[逐条对照](priority_experiments/experiment_report.md#13-海流日志-d4-的送达情况)。
+
 ## 统一输入
 
 [参数文件](cache_profile.py)从记录大小和周期推导载荷速率，避免将报告显示的舍入值用于调度。视频与图片按每条记录的开始时刻安排块的到达，最后一块发送剩余字节。
