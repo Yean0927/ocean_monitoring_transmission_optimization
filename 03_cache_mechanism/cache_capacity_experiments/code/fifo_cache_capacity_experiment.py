@@ -12,6 +12,7 @@ from __future__ import annotations
 
 # Paths for the consolidated ocean package.
 import os
+import sys
 from pathlib import Path
 OCEAN_ROOT = next(p for p in Path(__file__).resolve().parents if (p / '.ocean-root').is_file())
 OCEAN_NS3 = Path(os.environ.get('OCEAN_NS3_ROOT', str(OCEAN_ROOT / 'ns-3.42'))).expanduser().resolve()
@@ -22,6 +23,11 @@ import csv
 import subprocess
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from cache_profile import (
+    ARCHIVE_RATES_MBPS, ARCHIVE_RECORD_SIZES, PACKET_SIZES, RATES_MBPS, RECORD_SIZES,
+)
+
 ROOT = Path(__file__).resolve().parent
 LINK_CSV = Path(os.environ.get("OCEAN_LINK_CSV", str(OCEAN_ROOT / "03_cache_mechanism/link_conditions/dynamic-link-fluctuation.csv"))).expanduser().resolve()
 NS3_ROOT = OCEAN_NS3
@@ -30,14 +36,6 @@ OUTPUT_DIR = OCEAN_ROOT / "runs" / "cache_capacity_experiments"
 RESULT_CSV = OUTPUT_DIR / "fifo-cache-capacity-scan.csv"
 REPORT_MD = OUTPUT_DIR / "fifo-cache-capacity-scan.md"
 
-IMAGE_MEDIAN_BYTES = 258715
-IMAGE_CAPTURE_INTERVAL_SECONDS = 5.0
-VIDEO_MEDIAN_RATE_BYTES_PER_SECOND = 208481
-RECORD_SIZES = (76, 43, 128, 1041, VIDEO_MEDIAN_RATE_BYTES_PER_SECOND, IMAGE_MEDIAN_BYTES)
-PACKET_SIZES = (76, 43, 128, 1041, 1472, 1472)
-RATES_MBPS = (0.000050665, 0.000028665, 0.051200, 0.000069400,
-              VIDEO_MEDIAN_RATE_BYTES_PER_SECOND * 8.0 / 1_000_000.0,
-              IMAGE_MEDIAN_BYTES * 8.0 / (IMAGE_CAPTURE_INTERVAL_SECONDS * 1_000_000.0))
 SEED = 31
 TOLERANCE_MB = 1e-9
 
@@ -56,7 +54,7 @@ def run_one(capacity_mb: float, output_path: Path, record_sizes: tuple[int, ...]
         f"--cacheCapacityMb={capacity_mb:g}",
         "--recordSizes=" + ",".join(map(str, record_sizes)),
         "--packetSizes=" + ",".join(map(str, PACKET_SIZES)),
-        "--ratesMbps=" + ",".join(map(str, RATES_MBPS)),
+        "--ratesMbps=" + ",".join(map(str, ARCHIVE_RATES_MBPS if archive_v1 else RATES_MBPS)),
     ]
     if archive_v1:
         command.append("--archiveV1=1")
@@ -85,12 +83,12 @@ def run_one(capacity_mb: float, output_path: Path, record_sizes: tuple[int, ...]
     return summary
 
 
-def write_report(rows: list[dict[str, str]], step_mb: float, video_bytes: int) -> None:
-    video_period = video_bytes / VIDEO_MEDIAN_RATE_BYTES_PER_SECOND
+def write_report(rows: list[dict[str, str]], step_mb: float, video_bytes: int, rates: tuple[float, ...]) -> None:
+    video_period = video_bytes / RECORD_SIZES[4]
     sufficient = next(row for row in rows if row["sufficient"] == "1")
     previous = rows[rows.index(sufficient) - 1] if rows.index(sufficient) else None
     zero_capacity = next(row for row in rows if float(row["capacity_mb"]) == 0.0)
-    total_rate_mbps = sum(RATES_MBPS)
+    total_rate_mbps = sum(rates)
     theoretical_produced_mb = total_rate_mbps * 3600.0 / 8.0
     display_rows = [
         row for row in rows
@@ -107,12 +105,12 @@ def write_report(rows: list[dict[str, str]], step_mb: float, video_bytes: int) -
         "",
         "| 数据流 | 逻辑记录大小(B) | transport payload(B) | 记录/transport chunk 生成频率 | 数据生成速率(Mbps) |",
         "| --- | ---: | ---: | ---: | ---: |",
-        "| D1 big_buoy_weather | 76 | 76 | 0.083333 Hz（12 s/次） | 0.000050665 |",
-        "| D2 普通气象数据 | 43 | 43 | 0.083333 Hz（12 s/次） | 0.000028665 |",
+        f"| D1 大浮标气象表 | 76 | 76 | {76 * 8 / rates[0] / 1e6:.6f} s/次 | {rates[0]:.12f} |",
+        f"| D2 UTF-16 气象表 | 43 | 43 | {43 * 8 / rates[1] / 1e6:.6f} s/次 | {rates[1]:.12f} |",
         "| D3 wave_sensor数据 | 128 | 128 | 50 Hz（0.02 s/次） | 0.051200 |",
         "| D4 ADCP 海流数据 | 1041 | 1041 | 0.008333 Hz（120 s/次） | 0.000069400 |",
         f"| V1 海洋视频数据 | {video_bytes} | {PACKET_SIZES[4]} | 每 {video_period:g} s 一条记录，按速率分散生成 | {RATES_MBPS[4]:.6f} |",
-        f"| I1 图片数据 | {IMAGE_MEDIAN_BYTES} | 1472 | 0.2 Hz（记录）；约 35.2 Hz（chunk） | {RATES_MBPS[-1]:.6f} |",
+        f"| I1 图片数据 | {RECORD_SIZES[5]} | 1472 | 每 5 s 一条记录，分 176 块 | {RATES_MBPS[-1]:.6f} |",
         "",
         f"六条数据流的总 payload 生成速率为 **{total_rate_mbps:.9f} Mbps**，对应 60 min 理论产生量约为 **{theoretical_produced_mb:.9f} MB**。仿真输出的 `produced_mb = {float(sufficient['produced_mb']):.9f} MB`。",
         "",
@@ -155,14 +153,16 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--step-mb", type=float, default=10.0, help="Uniform capacity increment in decimal MB")
     parser.add_argument("--max-mb", type=float, default=400.0, help="Maximum capacity to scan")
-    parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR, help="Write new measurements here; formal reports are preserved")
+    parser.add_argument("--output-dir", type=Path, help="Write new measurements here; formal reports are preserved")
     parser.add_argument("--link-csv", type=Path, default=LINK_CSV)
     parser.add_argument("--archive-v1", action="store_true",
-                        help="Use archived V1 records (4354778 B) and per-chunk timing instead of Table 5-1")
+                        help="Replay the delivered PDF results using historical rates, records and per-chunk timing")
     args = parser.parse_args()
-    video_bytes = 4354778 if args.archive_v1 else RECORD_SIZES[4]
-    record_sizes = (*RECORD_SIZES[:4], video_bytes, IMAGE_MEDIAN_BYTES)
-    OUTPUT_DIR = args.output_dir.expanduser().resolve()
+    record_sizes = ARCHIVE_RECORD_SIZES if args.archive_v1 else RECORD_SIZES
+    rates = ARCHIVE_RATES_MBPS if args.archive_v1 else RATES_MBPS
+    video_bytes = record_sizes[4]
+    default_dir = OUTPUT_DIR / "delivered_pdf" if args.archive_v1 else OUTPUT_DIR
+    OUTPUT_DIR = (args.output_dir or default_dir).expanduser().resolve()
     RESULT_CSV = OUTPUT_DIR / "fifo-cache-capacity-scan.csv"
     REPORT_MD = OUTPUT_DIR / "fifo-cache-capacity-scan.md"
     LINK_CSV = args.link_csv.expanduser().resolve()
@@ -172,7 +172,7 @@ def main() -> None:
         raise FileNotFoundError(f"ns-3 binary not found: {NS3_BINARY}")
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    raw_dir = OUTPUT_DIR / f"raw-v1-{video_bytes}B-{video_bytes / VIDEO_MEDIAN_RATE_BYTES_PER_SECOND:g}s-paced-i1-{IMAGE_MEDIAN_BYTES}B-{IMAGE_CAPTURE_INTERVAL_SECONDS:g}s"
+    raw_dir = OUTPUT_DIR / f"raw-v1-{video_bytes}B-{video_bytes / RECORD_SIZES[4]:g}s-paced-i1-{RECORD_SIZES[5]}B-5s"
     raw_dir.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, str]] = []
     capacity = 0.0
@@ -201,7 +201,7 @@ def main() -> None:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         writer.writerows({field: row.get(field, "") for field in fields} for row in rows)
-    write_report(rows, args.step_mb, video_bytes)
+    write_report(rows, args.step_mb, video_bytes, rates)
     print(f"\nWrote {RESULT_CSV}")
     print(f"Wrote {REPORT_MD}")
 

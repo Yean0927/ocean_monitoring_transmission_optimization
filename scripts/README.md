@@ -40,23 +40,30 @@ done
 ### 视频和图片
 
 - [普通视频](../02_file_compression/video_compression/experiment_report.md)使用 `bash scripts/video-compression.sh --packet-sizes 4096`。需在 `data/video_samples/` 提供九段视频，并准备支持 libx264、libx265、libaom-av1 的 FFmpeg。可用 `FFMPEG` 指定程序路径。
-- [受限视频](../02_file_compression/weak_cpu_docker/experiment_report_without_decode.md)使用相同 Docker 镜像，例如 `bash scripts/weak-cpu-video.sh 4C-1.6V`。表 4-5 计入完整解码时间，表 4-8 与附表 3 使用历史归档中的编码加传输时间。两组均执行解码校验。文件编号有差异，请按文件名对照。
+- [受限视频](../02_file_compression/weak_cpu_docker/experiment_report_without_decode.md)使用相同 Docker 镜像，例如 `bash scripts/weak-cpu-video.sh 4C-1.6V`。表 4-5 的重编码方案计入解码时间。表 4-8 与附表 3 的宿主机和容器档都只计编码与传输。两组均执行完整解码校验。表 4-8 的文件 5、6、7、9 对应附表 3 的 6、5、9、7，请按文件名核对。
 - [图片实验](../02_file_compression/image_compression/image_compression/README.md)在独立环境安装图片依赖后，分别运行 `bash scripts/image-compression.sh` 和 `bash scripts/image-generic-compression.sh`。默认预热一次、计时三次，带宽为 2 和 1,000 Mbps。
 
 ## 7.4　缓存
 
-先按[缓存说明](../03_cache_mechanism/README.md)构建 ns-3.42 的缓存程序。默认保留表 5-1 的视频生成参数。核对图 5、表 5-3 和附表 4 时，请按归档时的视频记录大小和分块计时方式运行。
+先按[缓存说明](../03_cache_mechanism/README.md)重新构建本分支的 ns-3.42 程序。以下两个命令共用[表 5-1 的六路输入](../03_cache_mechanism/cache_profile.py)。V1 每秒生成一条 208,481 B 的记录，D1 与 D2 的周期均为 12 s。
 
 ```bash
-bash scripts/cache-capacity.sh --archive-v1
-bash scripts/cache-priority.sh --archive-v1
+bash scripts/cache-capacity.sh
+bash scripts/cache-priority.sh
 ```
 
-需重建链路时运行 `bash scripts/cache-link-profile.sh`。表 5-3 中的 Priority-Utility 对应 `Priority-Utility-Ti`。
+将本次输出与[表 5-1 复测数据](../data/cache_reference_results/README.md)比较。只在核对已交付 PDF 的图 5、表 5-3 和附表 4 时，给两个命令各加 `--archive-v1`，对应[交付版数据](../data/cache_reference_results/delivered_pdf/)。表 5-3 的 Priority-Utility 对应 `Priority-Utility-Ti`。重建链路可用 `bash scripts/cache-link-profile.sh`。
 
 ## 7.5　系统消融
 
-`bash scripts/system-ablation-five-seeds.sh --verify-only` 只核对归档。重新仿真需准备[视频和原始载荷](../data/README.md)及[匹配的 ns-3.42 与 QUIC 构建](../04_ablation_experiments/system_20260928/README.md)。
+核验已交付表 6-1 和表 6-2 时，从根目录运行以下命令。第一条核查每次仿真的轨迹，第二条独立读取 40 份逐文件 CSV 复算两张表。这两步无需 ns-3 或原始视频。
+
+```bash
+bash scripts/system-ablation-five-seeds.sh --verify-only
+python3 04_ablation_experiments/system_20260928/verify_report_tables.py
+```
+
+重新仿真需准备[视频和原始载荷](../data/README.md)及[匹配的 ns-3.42 与 QUIC 构建](../04_ablation_experiments/system_20260928/README.md)。
 
 ```bash
 export OCEAN_NS3_ROOT=/path/to/ns-3.42-system-build

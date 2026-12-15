@@ -21,7 +21,24 @@ do
 done
 ```
 
-每个视频的重复计时取均值。对每种环境、视频和带宽，按 `end_to_end_results_ms_detail.csv` 中最小的 `T_total_ms` 选出方案。表 4-8 按三档方案序列归组，计算组内所有文件在三个带宽下的平均时延缩短率。附表 3 单列不限额主机数据，按文件名对应。两套视频实验使用的编号不同，本报告第 5.5 节中的 5、6、7、9 分别是普通视频附表 2 中的 6、5、9、7。
+### 视频解码校验与时延计算
+
+技术报告第 7.3 节提到“平均编解码耗时”。两组实验都测量解码时间，**只有表 4-5 将它计入压缩方案的总时延**。表 4-8 的八个 Docker 档和不限额宿主机均沿用历史归档的计算方式。附表 3 列出其中宿主机的逐文件结果。
+
+| 结果 | S0 原文件直传 | S1、S2 重编码后传输 | 压缩方案的 `decode_in_latency` |
+|---|---|---|---|
+| 普通视频表 4-5 | 原文件传输时间 | 编码时间 + 压缩文件传输时间 + 解码时间 | `True` |
+| 受限视频表 4-8、附表 3 | 原文件传输时间 | 编码时间 + 压缩文件传输时间 | `False` |
+
+[容器启动脚本](../../scripts/weak-cpu-video.sh)与上面的宿主机命令都使用[受限视频入口](code/run_video_compression_experiment.py)。它以 `main(include_decode=False)` 调用[共用视频程序](../video_compression/code/run_video_compression_experiment.py)。这个参数只影响时延计算。FFmpeg 仍会完整解码第一路视频流并丢弃输出帧。S0 检查原文件，S1、S2 检查转码文件。程序检查文件是否为空及解码退出码，并在能读取元数据时核对分辨率和时长。校验通过表示视频可解码，不保证有损压缩前后像素一致。
+
+### 如何复核表 4-8 和附表 3
+
+1. 在各环境的 `compression_measurements.csv` 核对 `status`、`integrity` 和逐次解码耗时 `decompression_time_ms`。`average_compression_results.csv` 按文件与方案对成功记录取均值，编码和解码列分别为 `avg_compression_time_ms` 和 `avg_decompression_time_ms`。
+2. 在 `end_to_end_results_ms_detail.csv` 中，S0 的 `T_total_ms = T_direct_ms`，S1、S2 的 `T_total_ms = avg_compression_time_ms + T_transfer_ms`。传输时间按文件字节数和带宽估算。每个环境、视频和带宽选 `T_total_ms` 最小的方案，时延缩短率 `latency_reduction_pct = (1 − T_total_ms / T_direct_ms) × 100`。
+3. 表 4-8 按 2、4、10 Mbps 的最优方案序列归组，对组内所有文件和三个带宽的缩短率取平均。**表 4-8 采用本报告第 5.5 节编号，附表 3 沿用附表 2 编号**，两者的 5 与 6、7 与 9 互换，其余相同。请按 `video_name` 对照第 5.6.1 节。例如，附表 3 文件 7 对应表 4-8 的宿主机文件 9，三档缩短率 84.86%、81.12%、69.91% 的平均值为 78.63%。
+
+**历史汇总无法精确换算为计入解码的结果。** 现有表格缺少各环境下逐文件、逐方案的完整解码耗时，表 4-4 的跨文件平均值不能代替这些测量。复跑后，可在同一环境内按 `video_name` 和 `algorithm` 关联均值表与毫秒明细，给每个 S1、S2 候选的 `T_total_ms` 加上对应的 `avg_decompression_time_ms`，S0 保持不变。随后重新选优并计算缩短率和分组均值。计入解码后，最优方案可能改变。
 
 ## 2. 受限 CPU 环境
 
@@ -167,7 +184,7 @@ done
 
 ### 4.2 视频压缩实验结果
 
-压缩方案使用 `T_video = T_encode + T_transfer`，直传仅计传输时间。程序对各方案均执行 FFmpeg 解码校验，并单独记录解码耗时。
+下表列出各环境的平均压缩比和编码耗时。第 4.2.1 至 4.2.9 节按表 4-8 的口径选优，解码校验耗时单独记录。
 
 | Profile | S1 平均压缩率 | S1 编码耗时 s | S1 / Host | S2 平均压缩率 | S2 编码耗时 s | S2 / Host |
 |---|---:|---:|---:|---:|---:|---:|

@@ -6,7 +6,7 @@
 | [八张参考帧](../02_file_compression/image_compression/image_compression/screenshots/) | §4.4 | 八个 MP4 视频各一张。文件名和 SHA-256 见[输入清单](../02_file_compression/image_compression/image_compression/provenance/input-manifest.csv) |
 | [images](images/) | 第 6 章 | 九段视频各取一帧，含 MKV。生成系统载荷时按图片大小选中位数 258,715 B。抽帧信息见 [frame_metadata.tsv](images/frame_metadata.tsv) |
 | `video_samples/` | §4.3、§4.6、第 6 章 | 八个 MP4、一个 MKV。视频原件单独存放，Git 只记录[文件名及 SHA-256](video_samples.sha256) |
-| [cache_reference_results](cache_reference_results/) | 第 5 章 | FIFO 扫描和优先级逐流测量。表 5-3 的 Priority-Utility 对应 CSV 中的 Priority-Utility-Ti |
+| [缓存数据索引](cache_reference_results/README.md) | 第 5 章 | 默认目录保存按表 5-1 复测的 FIFO 和七策略结果，`delivered_pdf/` 保留交付时的对照数据。表 5-3 的 Priority-Utility 对应 CSV 中的 Priority-Utility-Ti |
 
 ## 在新的检出目录中准备视频
 

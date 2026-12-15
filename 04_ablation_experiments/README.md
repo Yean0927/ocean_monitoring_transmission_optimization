@@ -11,4 +11,6 @@
 
 在仓库根目录运行 `bash scripts/system-ablation-five-seeds.sh --verify-only`，用 Python 标准库核对现有逐文件轨迹、时序、字节守恒和协议选择。此步骤无需 ns-3、视频或模型环境。
 
+用 `python3 04_ablation_experiments/system_20260928/verify_report_tables.py` 从 40 份逐文件 CSV 复算表 6-1、表 6-2 和分类送达率。程序只读取归档，可用 `--results` 指定另一次运行。详见[参数和结果边界](reports/system_ablation_final_rto_fixed_five_seeds_report.md)。
+
 本章缓存以完整文件为单位，第 5 章以 UDP 分块为单位。完整系统在这批负载上始终选择 QUIC BBR，结果无法单独证明动态切换协议的收益。

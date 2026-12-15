@@ -2,6 +2,8 @@
 
 本分支对应[最终版技术报告](reports/海洋观测平台数据传输技术报告最终版.pdf)第 3 至 6 章。第 7 章中的部分目录名和命令已更新，运行时请使用[复现入口](scripts/README.md)。
 
+[实验参数与结果复核补充说明](reports/实验参数与结果复核补充说明.pdf)列出视频计时、缓存复测与系统消融的核验依据。第五章默认按表 5-1 运行，[交付版数据](data/cache_reference_results/delivered_pdf/)单独保留。第六章使用原有文件级输入和 40 次运行记录，可独立复核。
+
 | 报告位置 | 实验与结果 | 运行说明 |
 |---|---|---|
 | 第 3 章 | [协议评测、增强样本与模型选择](01_adaptive_protocol_selection/reports/adaptive_protocol_selection_report.md) | [协议实验](01_adaptive_protocol_selection/README.md) |
@@ -38,6 +40,7 @@ bash scripts/text-compression.sh --measurements "$src/compression_measurements.c
 cmp "$out/text/best_algorithm_by_mean.csv" "$src/best_algorithm_by_mean.csv"
 
 bash scripts/system-ablation-five-seeds.sh --verify-only
+python3 04_ablation_experiments/system_20260928/verify_report_tables.py
 ```
 
 ## 已保存的测量

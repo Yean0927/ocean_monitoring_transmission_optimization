@@ -30,6 +30,7 @@ runs/
 *.gif
 *.pdf
 !/reports/海洋观测平台数据传输技术报告最终版.pdf
+!/reports/实验参数与结果复核补充说明.pdf
 !/data/images/*.png
 !/02_file_compression/image_compression/image_compression/screenshots/*.png
 !/02_file_compression/image_compression/image_compression/results/validation-run/encoded/*

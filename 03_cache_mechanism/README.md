@@ -1,43 +1,56 @@
-# 第 5 章 · 缓存容量与优先级
+# 第五章　缓存容量与优先级
 
-| 第 7 章复现内容 | 实验与报告 | 归档结果 |
+**默认实验按 PDF 表 5-1 的记录大小和生成周期运行。** 交付版图 5、表 5-3 和附表 4 使用不同的分片时序和视频记录大小。两组结果分别保存，详见[数据索引](../data/cache_reference_results/README.md)。
+
+| 实验 | 表 5-1 复测 | 已交付 PDF 的原数据 |
 |---|---|---|
-| FIFO 容量扫描 | [运行说明](cache_capacity_experiments/README.md) · [实验报告](cache_capacity_experiments/experiment_report.md) | [13 个容量点](../data/cache_reference_results/cache_capacity_experiments/fifo-cache-capacity-scan.csv) |
-| 七种缓存策略对照 | [运行说明](priority_experiments/README.md) · [实验报告](priority_experiments/experiment_report.md) | [全程分流统计](../data/cache_reference_results/priority_experiments/packet_level_cache_priority_60min_by_stream.csv) |
+| [FIFO 容量扫描](cache_capacity_experiments/experiment_report.md) | [13 个容量点](../data/cache_reference_results/cache_capacity_experiments/fifo-cache-capacity-scan.csv) | [图 5、附表 4](../data/cache_reference_results/delivered_pdf/cache_capacity_experiments/fifo-cache-capacity-scan.csv) |
+| [优先级调度](priority_experiments/experiment_report.md) | [7 种策略和 6 路数据](../data/cache_reference_results/priority_experiments/packet_level_cache_priority_60min_by_stream.csv) | [表 5-3](../data/cache_reference_results/delivered_pdf/priority_experiments/packet_level_cache_priority_60min_by_stream.csv) |
 
-两个实验共用[链路时序](link_conditions/README.md)和同一个 ns-3.42 [UDP 仿真程序](cache_capacity_experiments/code/packet-cache-priority.cc)。种子为 31，连续运行 60 分钟，状态间保留缓存。容量扫描在首次无缓存淘汰、无源端丢弃时停止。优先级对照中有缓存的策略使用 50 MB。
+## 统一输入
 
-## 编译与运行
+[参数文件](cache_profile.py)从记录大小和周期推导载荷速率，避免将报告显示的舍入值用于调度。视频与图片按每条记录的开始时刻安排块的到达，最后一块发送剩余字节。
 
-在仓库根目录执行，先把路径换成外部 ns-3.42 工程。已有对应程序时可直接用 `OCEAN_CACHE_BINARY` 指定绝对路径。运行时须能加载同一工程的 ns-3 动态库。
+| 数据流 | 每条记录（B） | 最大传输载荷（B） | 生成周期（s） | 速率（Mbps） |
+|---|---:|---:|---:|---:|
+| D1 大浮标气象表 | 76 | 76 | 12 | 0.0000506667 |
+| D2 UTF-16 气象表 | 43 | 43 | 12 | 0.0000286667 |
+| D3 波浪传感器表 | 128 | 128 | 0.02 | 0.051200 |
+| D4 海流日志 | 1,041 | 1,041 | 120 | 0.0000694 |
+| V1 视频 | 208,481 | 1,472 | 1 | 1.667848 |
+| I1 图片 | 258,715 | 1,472 | 5 | 0.413944 |
 
-```sh
+两项实验使用相同的[链路时序](link_conditions/README.md)和 [ns-3.42 程序](cache_capacity_experiments/code/packet-cache-priority.cc)。种子为 31，连续 60 分钟，链路容量 2 Mbps，每 30 秒更新 RTT 和丢包率。全程使用 UDP，不重传，停止发送后保留 2 秒确认在途数据。容量扫描每档相差 10 MB。策略对照的有缓存组均用 50 MB。
+
+## 复跑表 5-1
+
+从仓库根目录执行。将路径换为本机 ns-3.42 工程，并重新编译本分支的程序。若已使用该源码构建，也可将 `OCEAN_CACHE_BINARY` 指向程序的绝对路径。运行时需能加载对应版本的动态库。
+
+```bash
 export OCEAN_NS3_ROOT=/path/to/ns-3.42
 cp 03_cache_mechanism/cache_capacity_experiments/code/packet-cache-priority.cc "$OCEAN_NS3_ROOT/scratch/"
 (cd "$OCEAN_NS3_ROOT" && ./ns3 configure --build-profile=optimized && ./ns3 build packet-cache-priority)
-```
-
-**复核 PDF 图表与归档 CSV** 时使用生成这些结果的 V1 视频记录大小。下列命令将输出写入 `runs/` 下各自的新目录。
-
-```sh
-bash scripts/cache-capacity.sh --archive-v1
-bash scripts/cache-priority.sh --archive-v1
-```
-
-**按 PDF 表 5-1 的输入运行** 时，直接使用两个入口的默认值。
-
-```sh
 bash scripts/cache-capacity.sh
 bash scripts/cache-priority.sh
 ```
 
-## V1 记录大小与结果差异
+默认结果写入 `runs/` 下两个独立目录。各组总丢失率按六流字节加权。表 5-3 的 Priority-Utility 对应 `Priority-Utility-Ti`。
 
-表 5-1 的 V1 每条为 208,481 B，周期 1 s。归档报告按九段视频的文件大小中位数取 4,354,778 B，周期约 20.89 s。两种设置的速率都是 1.667848 Mbps，最大分块都是 1,472 B。归档代码（Git 提交 `f92e3c32`）逐块取整生成间隔，表 5-1 的默认实现从每条视频记录的起点计算各块的时间偏移。记录边界和取整方式都会影响包到达时刻。请重新编译本分支的 C++ 程序，用 `--archive-v1` 一并恢复归档记录大小和定时方式。
+## 复核已交付版
 
-| 指标 | 表 5-1 默认值 | 归档设置 |
+使用下列命令仅复核原图表。原设置使用 4,354,778 B、约 20.89 s 一条的视频记录，按块取整时间间隔，D1、D2 速率分别为 0.000050665、0.000028665 Mbps。归档的阶段名称沿用历史标签，三段容量均为 2 Mbps。
+
+```bash
+bash scripts/cache-capacity.sh --archive-v1
+bash scripts/cache-priority.sh --archive-v1
+```
+
+| 指标 | 表 5-1 复测 | 已交付版 |
 |---|---:|---:|
-| 120 MB 容量处的 FIFO 峰值（MB） | 117.391 | 117.310 |
-| No-Cache 视频全程丢失率 | 24.614% | 22.556% |
+| 首次满足无淘汰、无源端丢弃的容量 | 120 MB | 120 MB |
+| 120 MB 档的峰值占用 | 117.391 MB | 117.310 MB |
+| 120 MB 档总丢失量 | 132.968 MB | 133.163 MB |
+| No-Cache 视频丢失率 | 24.608% | 22.556% |
+| No-Cache 总丢失率 | 37.894% | 36.726% |
 
-表 5-3 的六行取自第 7 章要求的七种策略。其中效用策略的数字对应 `Priority-Utility-Ti`，使用每类数据的生成周期作为时延要求。`Priority-Utility` 使用另设的时延要求，保留在七策略对照中。
+D1 和 D2 都从 0 秒开始，按 12 秒周期同步到达，D1 先进入调度。无缓存时，D2 的 300 条记录均在发送端忙碌时到达并被源端丢弃。此项对同一时刻的事件顺序敏感。第六章使用独立文件输入和文件级等待队列，详见[系统消融复核](../04_ablation_experiments/reports/system_ablation_final_rto_fixed_five_seeds_report.md)。

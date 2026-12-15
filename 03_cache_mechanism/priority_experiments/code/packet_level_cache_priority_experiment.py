@@ -10,6 +10,7 @@ from __future__ import annotations
 
 # Paths for the consolidated ocean package.
 import os
+import sys
 from pathlib import Path
 OCEAN_ROOT = next(p for p in Path(__file__).resolve().parents if (p / '.ocean-root').is_file())
 OCEAN_NS3 = Path(os.environ.get('OCEAN_NS3_ROOT', str(OCEAN_ROOT / 'ns-3.42'))).expanduser().resolve()
@@ -20,6 +21,11 @@ import argparse
 import subprocess
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Sequence
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from cache_profile import (
+    ARCHIVE_RATES_MBPS, ARCHIVE_RECORD_SIZES, PACKET_SIZES, RATES_MBPS, RECORD_SIZES,
+)
 
 ROOT = Path(__file__).resolve().parent
 LINK_CSV = Path(os.environ.get("OCEAN_LINK_CSV", str(OCEAN_ROOT / "03_cache_mechanism/link_conditions/dynamic-link-fluctuation.csv"))).expanduser().resolve()
@@ -34,14 +40,6 @@ NS3_BINARY = Path(os.environ.get("OCEAN_CACHE_BINARY", str(NS3_ROOT / "build" / 
 OUTPUT_DIR = RESULTS_DIR / "raw"
 
 LINK_UPDATE_SECONDS = 30.0
-IMAGE_MEDIAN_BYTES = 258715  # median PNG file size across the nine extracted images
-IMAGE_CAPTURE_INTERVAL_SECONDS = 5.0
-VIDEO_MEDIAN_RATE_BYTES_PER_SECOND = 208481
-RECORD_SIZES = (76, 43, 128, 1041, VIDEO_MEDIAN_RATE_BYTES_PER_SECOND, IMAGE_MEDIAN_BYTES)
-PACKET_SIZES = (76, 43, 128, 1041, 1472, 1472)
-RATES_MBPS = (0.000050665, 0.000028665, 0.051200, 0.000069400,
-              VIDEO_MEDIAN_RATE_BYTES_PER_SECOND * 8.0 / 1_000_000.0,
-              IMAGE_MEDIAN_BYTES * 8.0 / (IMAGE_CAPTURE_INTERVAL_SECONDS * 1_000_000.0))
 CACHE_CAPACITY_MB = 50.0
 SEED = 31
 STRATEGIES = (
@@ -72,9 +70,9 @@ class LinkSample:
 
 
 STATE_SPECS = (
-    StateSpec("S1", "带宽下降", 0.0, 23.5),
-    StateSpec("S2", "带宽波动", 23.5, 42.0),
-    StateSpec("S3", "带宽上升", 42.0, 60.0),
+    StateSpec("S1", "第一阶段", 0.0, 23.5),
+    StateSpec("S2", "第二阶段", 23.5, 42.0),
+    StateSpec("S3", "第三阶段", 42.0, 60.0),
 )
 
 
@@ -123,6 +121,7 @@ def run_ns3(
         "--startMin=0.0",
         "--endMin=60.0",
         "--seed=%d" % seed,
+        f"--cacheCapacityMb={CACHE_CAPACITY_MB:g}",
         "--linkUpdateSeconds=%s" % link_update_seconds,
         "--recordSizes=%s" % ",".join(str(value) for value in record_sizes),
         "--packetSizes=%s" % ",".join(str(value) for value in packet_sizes),
@@ -131,6 +130,14 @@ def run_ns3(
     if archive_v1:
         command.append("--archiveV1=1")
     subprocess.run(command, cwd=NS3_ROOT if NS3_ROOT.is_dir() else ROOT, check=True)
+    return read_intervals(output, strategy, seed, archive_v1)
+
+
+# The historical CSV used these labels even though the capacity stayed at 2 Mbps.
+ARCHIVE_LABELS = {"S1": "带宽下降", "S2": "带宽波动", "S3": "带宽上升"}
+
+
+def read_intervals(output: Path, strategy: str, seed: int, archive_v1: bool) -> List[Dict[str, str]]:
     with output.open(newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
     full_summary = next((row for row in rows if row["record_type"] == "summary"), None)
@@ -166,6 +173,7 @@ def run_ns3(
                        for stream_id in ("D1", "D2", "D3", "D4", "V1", "I1")}
     for checkpoint in checkpoints:
         state = next(state for state in STATE_SPECS if state.state_id == checkpoint["state_id"])
+        state_label = ARCHIVE_LABELS[state.state_id] if archive_v1 else state.label
         produced = delta(checkpoint["produced_mb"], previous_summary["produced_mb"])
         cache_evicted = delta(checkpoint["cache_evicted_mb"], previous_summary["cache_evicted_mb"])
         source_dropped = delta(checkpoint["source_dropped_mb"], previous_summary["source_dropped_mb"])
@@ -176,7 +184,7 @@ def run_ns3(
         pending_change = delta(checkpoint["pending_mb"], previous_summary["pending_mb"])
         row = {
             "state_id": state.state_id,
-            "state_label": state.label,
+            "state_label": state_label,
             "strategy": strategy,
             "start_min": "%.1f" % state.start_min,
             "end_min": "%.1f" % state.end_min,
@@ -202,7 +210,7 @@ def run_ns3(
             "pending_rate": "%.9f" % (float(pending_change) / float(produced) if float(produced) else 0.0),
             "peak_cache_mb": checkpoint["peak_cache_mb"],
             "accounting_error_mb": "%.9f" % (float(produced) - float(cache_evicted) - float(source_dropped) - float(link_dropped) - float(delivered) - float(pending_change)),
-            "seed": str(SEED),
+            "seed": str(seed),
         }
         stream_rows = []
         for stream_id, previous_stream in previous_streams.items():
@@ -216,7 +224,7 @@ def run_ns3(
             stream_loss = "%.9f" % (float(stream_cache) + float(stream_source) + float(stream_link))
             stream_pending_change = delta(current["pending_mb"], previous_stream.get("pending_mb", "0.000000000"))
             stream_rows.append({
-                "state_id": state.state_id, "state_label": state.label, "strategy": strategy,
+                "state_id": state.state_id, "state_label": state_label, "strategy": strategy,
                 "stream_id": stream_id, "produced_mb": stream_produced,
                 "cache_evicted_mb": stream_cache, "source_dropped_mb": stream_source,
                 "sent_mb": stream_sent, "delivered_mb": stream_delivered,
@@ -340,7 +348,7 @@ def write_full_stream_csv() -> None:
 
 
 def pct(value: str) -> str:
-    return "%.2f%%" % (float(value) * 100.0)
+    return "%.3f%%" % (float(value) * 100.0)
 
 
 def pct4(value: str) -> str:
@@ -360,8 +368,7 @@ def write_report(
     actual_produced_mb = sum(float(row["produced_mb"]) for row in rows if row["strategy"] == "FIFO")
     theoretical_produced_mb = sum(rates_mbps) * 3600.0 / 8.0
     rate_validation = (
-        "七次运行的全程产生量均为 %.6f MB，与按配置速率计算的 %.6f MB 理论值相差约 %.6f MB，"
-        "差异来自仿真起止边界的离散 chunk。"
+        "七种策略各产生 %.6f MB。按输入速率计算的理论值为 %.6f MB，绝对差为 %.6f MB。"
         % (actual_produced_mb, theoretical_produced_mb,
            abs(actual_produced_mb - theoretical_produced_mb))
     )
@@ -415,7 +422,7 @@ def write_report(
     video_packet_size = packet_sizes[4]
     result_section = """# 包级缓存策略实验
 
-V1 每 {video_period:g} s 生成 {video_bytes:,} B 视频数据，平均速率 {video_rate:.9g} Mbps。视频切成最多 {video_packet_size} B 的数据块，在各记录周期内按字节速率逐包产生。缓存策略与归档参数见[实验报告]({reference_path})。
+V1 每 {video_period:g} s 生成 {video_bytes:,} B 视频数据，平均速率 {video_rate:.9g} Mbps。视频切成最多 {video_packet_size} B 的数据块，在各记录周期内按字节速率逐包产生。缓存策略与表 5-1 设置见[实验报告]({reference_path})。
 
 每种策略连续运行 0–60 min 一次，在 23.5、42 和 60 min 记录 S1、S2、S3 区间统计。链路状态按 {link_update_seconds:g} s 更新，随机种子为 {seed}。{rate_validation}
 
@@ -492,13 +499,14 @@ def main() -> None:
     record_options = parser.add_mutually_exclusive_group()
     record_options.add_argument("--record-sizes", default=",".join(str(value) for value in RECORD_SIZES))
     record_options.add_argument("--archive-v1", action="store_true",
-                                help="Use archived V1 records (4354778 B) and per-chunk timing instead of Table 5-1")
+                                help="Replay the delivered PDF results using historical rates, records and per-chunk timing")
     parser.add_argument("--packet-sizes", default=",".join(str(value) for value in PACKET_SIZES))
-    parser.add_argument("--rates-mbps", default=",".join(str(value) for value in RATES_MBPS))
-    parser.add_argument("--output-dir", type=Path, default=RESULTS_DIR)
+    parser.add_argument("--rates-mbps", help="Six custom rates in Mbps. Defaults to Table 5-1.")
+    parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--link-csv", type=Path, default=LINK_CSV)
     args = parser.parse_args()
-    RESULTS_DIR = args.output_dir.expanduser().resolve()
+    default_dir = RESULTS_DIR / "delivered_pdf" if args.archive_v1 else RESULTS_DIR
+    RESULTS_DIR = (args.output_dir or default_dir).expanduser().resolve()
     OUTPUT_DIR = RESULTS_DIR / "raw"
     REPORT_PATH = RESULTS_DIR / "packet-level-cache-priority-experiment-report.md"
     SUMMARY_CSV = RESULTS_DIR / "packet_level_cache_priority_summary.csv"
@@ -507,9 +515,11 @@ def main() -> None:
     LINK_CSV = args.link_csv.expanduser().resolve()
     record_sizes = parse_list(args.record_sizes, int)
     if args.archive_v1:
-        record_sizes = (*RECORD_SIZES[:4], 4354778, RECORD_SIZES[5])
+        record_sizes = ARCHIVE_RECORD_SIZES
     packet_sizes = parse_list(args.packet_sizes, int)
-    rates_mbps = parse_list(args.rates_mbps, float)
+    rates_mbps = ARCHIVE_RATES_MBPS if args.archive_v1 else RATES_MBPS
+    if args.rates_mbps is not None:
+        rates_mbps = parse_list(args.rates_mbps, float)
     if len(record_sizes) != 6 or len(packet_sizes) != 6 or len(rates_mbps) != 6:
         parser.error("--record-sizes, --packet-sizes, and --rates-mbps each require six values in D1,D2,D3,D4,V1,I1 order")
     if args.link_update_seconds <= 0 or any(value <= 0 for value in record_sizes + packet_sizes + rates_mbps):

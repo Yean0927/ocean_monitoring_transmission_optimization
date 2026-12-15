@@ -50,9 +50,14 @@ S0 直传原文件。S1 用 H.264 的 fast 预设和 CRF 28，S2 用 H.265 的 f
 
 ## 表 4-5　各带宽的最优方案
 
-直传只计原文件的传输耗时。S1–S3 均计入编码、压缩后传输和 FFmpeg 完整解码耗时。传输时间按字节数乘以 8 除以链路比特率估算，4096 B 只用于统计分片数。
+[普通视频程序](code/run_video_compression_experiment.py)默认使用 `include_decode=True`。FFmpeg 对 S0 的原文件和 S1–S3 的转码文件完整解码第一路视频流，丢弃输出帧，检查能否正常解码。`compression_measurements.csv` 的 `decompression_time_ms` 记录每次校验的耗时。
 
-AV1 的平均压缩比与 H.265 接近，但平均编码时间为 82.99 秒。按第 7.3 节，从 `end_to_end_results.csv` 中仅保留 S0–S2，按文件名和带宽选择 `T_total_s` 最小的方案。若舍入后相同，使用 `end_to_end_results_ms_detail.csv` 的 `T_total_ms`。按三档方案序列分组，对各带宽的缩短率分别取平均。
+- **S0 直传**只计原文件传输时间，`T_total_ms = T_direct_ms`，`decode_in_latency=False`。
+- **S1–S3 重编码**计入编码、压缩文件传输和解码时间，`T_total_ms = avg_compression_time_ms + T_transfer_ms + avg_decompression_time_ms`，`decode_in_latency=True`。编解码均值取自 `average_compression_results.csv`。传输时间按文件字节数乘以 8 除以链路比特率估算，4096 B 只用于统计分片数。
+
+AV1 的平均压缩比与 H.265 接近，但平均编码时间为 82.99 秒。按第 7.3 节，表 4-5 从 `end_to_end_results.csv` 中仅保留 S0–S2，按文件名和带宽选择 `T_total_s` 最小的方案。若舍入后相同，使用 `end_to_end_results_ms_detail.csv` 的 `T_total_ms`。四种方案一起运行时，`best_flag` 也会比较 S3，筛选后需重新选优。按三档方案序列分组，对各带宽的 `latency_reduction_pct` 分别取平均。
+
+[受限视频实验](../weak_cpu_docker/experiment_report_without_decode.md)的表 4-8 和附表 3 同样测量解码耗时，选优时只计编码和传输。仅凭表 4-4 的总体均值无法精确换算两种口径。附表 2、3 使用本页编号，表 4-8 将 5 与 6、7 与 9 互换，跨表请按文件名核对。
 
 | 最优算法（2/4/10 Mbps） | 文件编号 | 2 Mbps 平均时延缩短率 | 4 Mbps 平均时延缩短率 | 10 Mbps 平均时延缩短率 | 分类原因 |
 |---|---|---:|---:|---:|---|
