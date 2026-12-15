@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Benchmark image encoders and legacy byte-stream adapters on PNG frames."""
+"""Benchmark image encoders and byte-stream adapters on PNG frames."""
 
 import argparse
 import csv
@@ -98,8 +98,8 @@ def main():
     if args.repeat < 1 or args.limit < 0 or any(b <= 0 for b in args.bandwidths):
         parser.error("repeat and bandwidths must be positive; limit must be nonnegative")
     args.output = args.output.resolve()
-    if args.output == ROOT / "results/reference" or (ROOT / "results/reference") in args.output.parents:
-        parser.error("Choose outputs/<run-name> to protect historical reference data")
+    if args.output == ROOT / "results/validation-run" or (ROOT / "results/validation-run") in args.output.parents:
+        parser.error("Choose outputs/<run-name> to protect the archived measurements for Table 4-6")
     if (args.output / "measurements.csv").exists():
         parser.error("Output already has measurements; select a new --output directory")
     frames = sorted(args.input.glob("*.png"))

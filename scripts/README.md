@@ -1,103 +1,66 @@
-# 实验复现脚本
+# 第 7 章实验入口
 
-每个入口独立运行一个子实验。脚本会自动定位仓库，默认将结果写入 `runs/<实验名>.<随机后缀>/`。运行 `scripts/<脚本名>.sh --help` 查看参数。自定义输入或输出时，建议传绝对路径。Docker 参数中的路径按容器内的工作目录解释。
+在仓库根目录使用 Bash。运行结果默认写入 `runs/` 下的独立目录。可用 `OCEAN_PYTHON` 指定解释器。更换虚拟环境时请同步更新该变量，或取消该设置并直接使用已激活环境的 `python3`。
 
-在仓库根目录准备 Python 环境。推荐 Python 3.12。macOS 上的 XGBoost 需要 OpenMP 运行库。XGBoost 的历史权重及特征消融可使用该实验目录的独立依赖环境，详见对应说明。
+## 7.2　协议评测、增强和训练
+
+按[协议实验报告](../01_adaptive_protocol_selection/reports/adaptive_protocol_selection_report.md)准备 TCP 工程与 ns-3.32 QUIC 工程，设置 `NS3_ROOT`、`NS3_QUIC_ROOT`。若只从归档标签生成样本，直接运行第三步，省略 `--anchor-input`。
 
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+mkdir -p runs
+out=$(mktemp -d "$PWD/runs/report.XXXXXXXX")
+
+bash scripts/protocol-evaluation.sh --output-dir "$out/eval"
+bash scripts/protocol-labels.sh --input "$out/eval/protocol-evaluation-results.csv" --output "$out/labels.csv"
+bash scripts/protocol-training-data.sh --anchor-input "$out/labels.csv" --output-dir "$out/train"
+bash scripts/protocol-model-training.sh --input "$out/train/jittered-training-samples-12000.csv" --output-dir "$out/models"
 ```
 
-如果已准备好单独的解释器，可用 `OCEAN_PYTHON=/absolute/path/to/python` 指定。视频或重新生成系统输入时需提供原始媒体数据。文本和视频默认从 `data/` 读取，可设置 `OCEAN_DATA_DIR` 指向包含 `text_files/` 和 `video_samples/` 的目录。[数据目录说明](../data/README.md)
+五维网格共 4,000 个条件，发送 2 秒，无文件上限。增强种子为 2028，模型划分种子为 42。训练入口使用表 3-7 的精调参数。只运行 XGBoost 可加 `--xgboost-only`。
 
-## 原有 Shell 脚本副本
+## 7.3　压缩
 
-- [ns-3.42 脚本](ns-3.42/)收录原工具链中的 17 个 Shell 脚本，按 ns-3.42 内的相对路径存放，并附有 [原许可证](ns-3.42/LICENSE)。依赖 ns-3 工程资源的工具请在原工程中运行。
-- [Python 环境激活脚本](archived-python-venv/)收录案例研究归档虚拟环境中的三个 Shell 版本。副本仍指向原虚拟环境。
+### 七种文本算法
 
-## 01 自适应协议选择
-
-| 脚本 | 默认运行内容 |
-|---|---|
-| [protocol-evaluation.sh](protocol-evaluation.sh) | 随机发包间隔的 TCP CUBIC、TCP BBR、QUIC BBR 横向评测 |
-| [protocol-quic-grid.sh](protocol-quic-grid.sh) | 独立的 QUIC 带宽、RTT 与丢包率网格 |
-| [protocol-labels.sh](protocol-labels.sh) | 用 `--input` 传入评测输出的 `protocol-evaluation-results.csv`，生成标签 |
-| [protocol-dynamic-link.sh](protocol-dynamic-link.sh) | 动态链路上的固定策略和自适应选择 |
-| [protocol-training-data.sh](protocol-training-data.sh) | 从已归档的锚点标签生成 12,000 条训练样本，可用 `--anchor-input` 换成新标签 |
-| [protocol-model-training.sh](protocol-model-training.sh) | 用已归档的 12,000 条样本训练模型，可用 `--input` 换成新样本 |
-
-协议仿真需要设置 `NS3_ROOT` 和 `NS3_QUIC_ROOT` 并准备对应的 TCP 与 ns-3.32 QUIC 程序。仅跑 TCP 时可给横向评测或动态链路脚本传 `--skip-quic`。数据生成和模型训练可直接使用归档输入。[协议仿真构建和参数说明](../01_adaptive_protocol_selection/reports/adaptive_protocol_selection_report.md)
-
-## 02 文件压缩
-
-| 脚本 | 默认运行内容 |
-|---|---|
-| [text-compression.sh](text-compression.sh) | 七种整文件算法对比，D4 逐文件测量并等权汇总 |
-| [video-compression.sh](video-compression.sh) | S0–S3 视频基准，每种方案三次 |
-| [image-compression.sh](image-compression.sh) | 八种图片编码配置 |
-| [image-generic-compression.sh](image-generic-compression.sh) | 七种通用和结构化图片压缩方法 |
-| [weak-cpu-text.sh](weak-cpu-text.sh) | 一个 Docker 资源规格下的整文件文本基准 |
-| [weak-cpu-video.sh](weak-cpu-video.sh) | 一个 Docker 资源规格下的 S0–S2 视频基准 |
-
-报告第 4.2 节使用 `bash scripts/text-compression.sh --local --figures` 生成表 4-3 和图 3、图 4 所需结果。[七算法实验说明](../02_file_compression/text_compression/README.md)
-
-逐包基准、五算法整文件基准、配置扫描和最优配置重测的旧脚本仍可通过原 Shell 入口调用，源码及 Rust 构建说明已移至历史归档。[旧版文本实验](../historical_versions/02_file_compression/text_compression/README.md)
-
-视频默认使用 PATH 中的 `ffmpeg`，可通过 `FFMPEG` 或 `--ffmpeg` 指定。完整 S0–S3 需要 FFmpeg 支持 `libx264`、`libx265` 和 `libaom-av1`。图片入口需要随项目交付的图片实验包（含 `code/`、`screenshots/`、`requirements.txt`）。当前工作区的实验包在 `02_file_compression/image_compression/image_compression/`，可从该目录的 `requirements.txt` 安装依赖。
-
-弱 CPU 实验先构建一次镜像，再按报告逐个运行资源规格。`weak-cpu-text.sh` 默认对整文件运行 Gorilla、Chimp、Gzip、Parquet+ZSTD、Parquet+Snappy、LZ4（`lz4`）和独立 ZSTD-3（`zstd_3`）七种方法，其中 Gorilla 和 Chimp 使用 Python 实现。视频入口使用报告的 4096 B 分片以及 S0/S1/S2 分别 10/10/5 次重复。容器的可见核数和配额需要 Docker 有足够的 CPU 资源。可用 `OCEAN_CPUSET` 指定容器可用的 CPU 编号。[弱 CPU 实验参数](../02_file_compression/weak_cpu_docker/experiment_report_with_decode.md)
+在安装 Docker 的 x86 环境中构建一次镜像。下面五档分别是不限额基线与四组完成测量的资源配置。
 
 ```bash
 docker build -t ocean-weak-cpu:local -f scripts/weak-cpu.Dockerfile 02_file_compression/weak_cpu_docker/code
-scripts/weak-cpu-text.sh 4C-1.6V
-scripts/weak-cpu-video.sh 4C-1.6V
+for profile in host 4C-0.2V-2GB 4C-0.4V-2GB 4C-0.8V 4C-1.6V
+do
+  bash scripts/text-compression.sh --profile "$profile"
+done
 ```
 
-## 03 缓存机制
+[文本复现说明](../02_file_compression/text_compression/README.md)包含本机复测、图 3 和图 4 的绘制及已有测量汇总。仅需启动单个容器时可用 `bash scripts/weak-cpu-text.sh 4C-0.8V`。原报告中的 512 MB 和 1 GB 退出记录对应 `4C-0.2V`、`4C-0.4V`，请勿将其作为 2 GB 完成档。
 
-| 脚本 | 默认运行内容 |
-|---|---|
-| [cache-capacity.sh](cache-capacity.sh) | FIFO 容量扫描，10 MB 步长，最多扫描至 400 MB |
-| [cache-priority.sh](cache-priority.sh) | 正式 ns-3 包级优先级对照，七种策略共用连续 60 分钟链路 |
-| [cache-priority-discrete.sh](cache-priority-discrete.sh) | 早期 Python 离散优先级仿真 |
-| [cache-link-profile.sh](cache-link-profile.sh) | 用种子 31 重新生成默认链路 CSV |
+### 视频和图片
 
-容量和包级优先级实验共用一个 ns-3.42 可执行文件和仓库内的链路 CSV。可通过 `--link-csv` 使用新链路。若本机没有可用的程序，在已准备的 ns-3.42 工程中构建一次即可。默认查找 `$OCEAN_NS3_ROOT/build/scratch/ns3.42-packet-cache-priority-optimized`，其他构建名可用 `OCEAN_CACHE_BINARY` 指定绝对路径。
+- [普通视频](../02_file_compression/video_compression/experiment_report.md)使用 `bash scripts/video-compression.sh --packet-sizes 4096`。需在 `data/video_samples/` 提供九段视频，并准备支持 libx264、libx265、libaom-av1 的 FFmpeg。可用 `FFMPEG` 指定程序路径。
+- [受限视频](../02_file_compression/weak_cpu_docker/experiment_report_without_decode.md)使用相同 Docker 镜像，例如 `bash scripts/weak-cpu-video.sh 4C-1.6V`。表 4-5 计入完整解码时间，表 4-8 与附表 3 使用历史归档中的编码加传输时间。两组均执行解码校验。文件编号有差异，请按文件名对照。
+- [图片实验](../02_file_compression/image_compression/image_compression/README.md)在独立环境安装图片依赖后，分别运行 `bash scripts/image-compression.sh` 和 `bash scripts/image-generic-compression.sh`。默认预热一次、计时三次，带宽为 2 和 1,000 Mbps。
+
+## 7.4　缓存
+
+先按[缓存说明](../03_cache_mechanism/README.md)构建 ns-3.42 的缓存程序。默认保留表 5-1 的视频生成参数。核对图 5、表 5-3 和附表 4 时，请按归档时的视频记录大小和分块计时方式运行。
 
 ```bash
-export OCEAN_NS3_ROOT=/absolute/path/to/ns-3.42
-cp 03_cache_mechanism/cache_capacity_experiments/code/packet-cache-priority.cc "$OCEAN_NS3_ROOT/scratch/"
-(cd "$OCEAN_NS3_ROOT" && ./ns3 configure --build-profile=optimized && ./ns3 build packet-cache-priority)
-
-scripts/cache-capacity.sh
-scripts/cache-priority.sh
-scripts/cache-priority-discrete.sh --profiles P1 --capacities 50MB
+bash scripts/cache-capacity.sh --archive-v1
+bash scripts/cache-priority.sh --archive-v1
 ```
 
-## 04 消融实验
+需重建链路时运行 `bash scripts/cache-link-profile.sh`。表 5-3 中的 Priority-Utility 对应 `Priority-Utility-Ti`。
 
-| 脚本 | 默认运行内容 |
-|---|---|
-| [xgboost-feature-ablation.sh](xgboost-feature-ablation.sh) | 按 `anchor_id` 分组并重新训练六个模型变体 |
-| [system-ablation-prepare.sh](system-ablation-prepare.sh) | 测量压缩并生成新的 prepared 输入 |
-| [system-ablation-single-seed.sh](system-ablation-single-seed.sh) | 使用归档 prepared 输入，运行种子 31 的八组系统对照 |
-| [system-ablation-five-seeds.sh](system-ablation-five-seeds.sh) | 运行种子 31–35 的 40 组仿真，并校验与汇总 |
+## 7.5　系统消融
 
-`scripts/system-ablation-five-seeds.sh --verify-only` 会直接校验归档轨迹。运行新仿真时需要与最终修复版 QUIC 匹配的 ns-3.42 程序，可用 `--binary`、`--quic-lib-dir` 指定。新生成的 prepared 输入可通过 `--prepared` 传给单种子或五种子脚本。[系统构建与运行说明](../04_ablation_experiments/system_20260928/README.md) [XGBoost 依赖与分组细节](../04_ablation_experiments/xgboost_features/README.md)
-
-## 05 案例研究
-
-[case-resource-sensitivity.sh](case-resource-sensitivity.sh) 基于 ns-3.42 系统消融构建记录编译分数 RTT 仿真器，再测量 RTT、带宽和 CPU 资源条件，默认每种条件重复五次。用 `OCEAN_NS3_ROOT` 指定已构建 `system-ablation` 并保留 `cmake-cache/compile_commands.json` 和链接命令的工程。用 `--prepared` 指定包含案例指定载荷的输入目录。可用 `--calibration-only` 先检查 CPU 标定。
-
-需要再生成审计和报告时，请为后续命令指定同一个输出目录。
+`bash scripts/system-ablation-five-seeds.sh --verify-only` 只核对归档。重新仿真需准备[视频和原始载荷](../data/README.md)及[匹配的 ns-3.42 与 QUIC 构建](../04_ablation_experiments/system_20260928/README.md)。
 
 ```bash
-export OCEAN_CASE_RUN_DIR="$PWD/runs/case-resource-sensitivity-review"
-scripts/case-resource-sensitivity.sh
-python 05_Case_Study/audit_resource_experiment.py
-python 05_Case_Study/build_measured_case_study.py
+export OCEAN_NS3_ROOT=/path/to/ns-3.42-system-build
+bash scripts/system-ablation-five-seeds.sh --seeds 31 32 33 34 35 --workers 2
 ```
 
-审计和报告入口使用完整五次重复的结果。[案例数据与审计说明](../05_Case_Study/README.md)
+如需重新测量编码时间，使用 `bash scripts/system-ablation-prepare.sh` 创建独立输入目录，并在五种子命令中用 `--prepared` 指定它。重新计时的结果应与归档测量分开保存。

@@ -27,7 +27,8 @@ KEY_FIELDS = [
     "duration_s",
 ]
 
-PROTOCOLS = {"TCP_CUBIC", "TCP_BBR", "QUIC_BBR"}
+# For ties, preserve the protocol order used in the archived labels.
+PROTOCOLS = ("TCP_CUBIC", "TCP_BBR", "QUIC_BBR")
 
 
 def main():
@@ -36,17 +37,16 @@ def main():
     parser.add_argument("--output", required=True)
     parser.add_argument(
         "--required-protocols",
-        default="",
+        default=",".join(PROTOCOLS),
         help=(
             "Comma-separated protocols that must be present in each labeled condition. "
-            "If omitted, all protocols observed in the input are required."
+            "The report requires all three protocols."
         ),
     )
     args = parser.parse_args()
 
     groups = defaultdict(dict)
     metadata = {}
-    observed_protocols = set()
     with Path(args.input).open(newline="") as stream:
         reader = csv.DictReader(stream)
         for row in reader:
@@ -55,20 +55,15 @@ def main():
             protocol = row.get("protocol", "")
             if protocol not in PROTOCOLS:
                 continue
-            observed_protocols.add(protocol)
             key = tuple(row.get(field, "") for field in KEY_FIELDS)
             metadata[key] = {field: row.get(field, "") for field in KEY_FIELDS}
             groups[key][protocol] = float(row["throughput_mbps"])
 
-    if args.required_protocols:
-        required_protocols = {
-            item.strip() for item in args.required_protocols.split(",") if item.strip()
-        }
-        unknown = required_protocols - PROTOCOLS
-        if unknown:
-            raise ValueError(f"Unknown required protocols: {sorted(unknown)}")
-    else:
-        required_protocols = observed_protocols
+    required_protocols = {
+        item.strip() for item in args.required_protocols.split(",") if item.strip()
+    }
+    if not required_protocols or not required_protocols.issubset(PROTOCOLS):
+        parser.error(f"Choose at least one protocol from {PROTOCOLS}")
 
     fieldnames = KEY_FIELDS + [
         "tcp_cubic_mbps",
@@ -83,7 +78,7 @@ def main():
             continue
         candidate_values = {
             protocol: values[protocol]
-            for protocol in required_protocols
+            for protocol in PROTOCOLS if protocol in required_protocols
         }
         if not any(value > 0 for value in candidate_values.values()):
             best_protocol = "NO_DELIVERY"
@@ -96,6 +91,8 @@ def main():
         row["best_protocol"] = best_protocol
         rows.append(row)
 
+    if not rows:
+        raise RuntimeError("No valid conditions with all required protocols")
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", newline="") as stream:

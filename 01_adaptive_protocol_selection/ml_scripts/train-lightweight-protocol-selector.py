@@ -6,19 +6,7 @@
 
 import argparse
 import json
-import os
-import sys
 from pathlib import Path
-
-
-ROOT = Path(__file__).resolve().parents[1]
-LOCAL_PACKAGES = ROOT / "python-packages"
-if LOCAL_PACKAGES.exists():
-    sys.path.insert(0, str(LOCAL_PACKAGES))
-SCRIPT_LOCAL_PACKAGES = Path(__file__).resolve().parent / "python-packages"
-if SCRIPT_LOCAL_PACKAGES.exists():
-    sys.path.insert(0, str(SCRIPT_LOCAL_PACKAGES))
-
 
 import joblib
 import numpy as np
@@ -43,6 +31,11 @@ from sklearn.svm import LinearSVC
 from xgboost import XGBClassifier
 
 
+ROOT = Path(__file__).resolve().parents[1]
+TRAINING_DATA = (
+    ROOT.parent / "04_ablation_experiments" / "xgboost_features" / "data"
+    / "jittered-training-samples-12000.csv"
+)
 LABELS = ["TCP_CUBIC", "TCP_BBR", "QUIC_BBR"]
 AUC_LABELS = sorted(LABELS)
 NUMERIC_FEATURES = [
@@ -239,8 +232,9 @@ def build_models(seed, fast, xgboost_only=False):
     models = {
         "XGBoost": XGBClassifier(
             n_estimators=xgb_estimators,
-            max_depth=5,
-            learning_rate=0.06,
+            # Fixed after tuning for Table 3-7.
+            max_depth=11,
+            learning_rate=0.04,
             subsample=0.85,
             colsample_bytree=0.85,
             objective="multi:softprob",
@@ -349,12 +343,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--input",
-        default="sample_results/training_data/jittered-training-samples-12000.csv",
+        default=TRAINING_DATA,
     )
-    parser.add_argument("--output-dir", default="sample_results/model_results")
+    parser.add_argument("--output-dir", default=ROOT.parent / "runs" / "protocol-model-training")
     parser.add_argument("--test-ratio", type=float, default=0.25)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--max-rows", type=int, default=30000)
+    parser.add_argument("--max-rows", type=int, default=12000)
     parser.add_argument("--fast", action="store_true")
     parser.add_argument("--xgboost-only", action="store_true", help="Train and export only the XGBoost selector.")
     args = parser.parse_args()
@@ -436,10 +430,6 @@ def main():
     metrics_df = pd.DataFrame(metrics)
     metrics_df = metrics_df.sort_values(["macro_f1", "avg_selected_mbps"], ascending=False)
     metrics_df.to_csv(output_dir / "model-metrics.csv", index=False)
-    pass  # Figure output omitted from this code package.
-    pass  # Figure output omitted from this code package.
-    pass  # Figure output omitted from this code package.
-    pass  # Figure output omitted from this code package.
     write_report(output_dir / "training-summary.md", metrics_df, len(train_df), len(test_df), args.max_rows)
     joblib.dump(trained_models, output_dir / "trained-models.joblib")
     if "XGBoost" in trained_models:

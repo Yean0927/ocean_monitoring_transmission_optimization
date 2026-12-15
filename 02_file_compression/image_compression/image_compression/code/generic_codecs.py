@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-# Legacy PNG adapters, copied unchanged; see provenance/README.md.
+# Encode PNG file bytes with the general-purpose codecs from Section 4.4.
 import gzip
 import io
 import pyarrow as pa

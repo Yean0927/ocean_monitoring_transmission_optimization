@@ -143,6 +143,7 @@ END_FIELDS = [
     "T_total_s",
     "latency_reduction_pct",
     "best_flag",
+    "decode_in_latency",
 ]
 
 END_FIELDS_MS_DETAIL = [
@@ -162,6 +163,7 @@ END_FIELDS_MS_DETAIL = [
     "T_total_s",
     "latency_reduction_pct",
     "best_flag",
+    "decode_in_latency",
 ]
 
 
@@ -454,7 +456,9 @@ def summarize_measurements(rows: list[dict[str, object]]) -> list[dict[str, obje
     return summary
 
 
-def build_end_to_end(summary_rows: list[dict[str, object]], packet_sizes: list[int]) -> list[dict[str, object]]:
+def build_end_to_end(
+    summary_rows: list[dict[str, object]], packet_sizes: list[int], *, include_decode: bool = True
+) -> list[dict[str, object]]:
     rows: list[dict[str, object]] = []
     for row in summary_rows:
         if row["status"] != "ok":
@@ -470,9 +474,10 @@ def build_end_to_end(summary_rows: list[dict[str, object]], packet_sizes: list[i
                 # Keep the direct-transfer baseline free of codec processing.
                 t_total_ms = t_direct_ms
             else:
-                # The compressed path is measured end to end: FFmpeg encode,
-                # compressed-file transfer, then FFmpeg decode-to-null.
-                t_total_ms = compression_time + t_transfer_ms + decompression_time
+                # Table 4-5 includes decoding. Table 4-8 treats it as a separate check.
+                t_total_ms = compression_time + t_transfer_ms
+                if include_decode:
+                    t_total_ms += decompression_time
             latency_reduction = (t_direct_ms - t_total_ms) / t_direct_ms * 100
             for packet_size in packet_sizes:
                 rows.append(
@@ -493,6 +498,7 @@ def build_end_to_end(summary_rows: list[dict[str, object]], packet_sizes: list[i
                         "T_total_s": round(t_total_ms / 1000.0, 2),
                         "latency_reduction_pct": latency_reduction,
                         "best_flag": "",
+                        "decode_in_latency": include_decode and row["algorithm"] != "S0",
                     }
                 )
 
@@ -507,8 +513,9 @@ def build_end_to_end(summary_rows: list[dict[str, object]], packet_sizes: list[i
     return rows
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Run edge video compression experiment.")
+def main(*, include_decode: bool = True) -> int:
+    mode = "including decoding (Table 4-5)" if include_decode else "excluding decoding (Table 4-8)"
+    parser = argparse.ArgumentParser(description=f"Compare video transfer latency {mode}.")
     parser.add_argument("--input-dir", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--ffmpeg", required=True)
@@ -532,7 +539,6 @@ def main() -> int:
     input_dir: Path = args.input_dir
     output_dir: Path = args.output_dir
     encoded_dir = output_dir / "encoded_outputs"
-    artifact_dir = output_dir / "last_repeat_decode_artifacts"
     log_dir = output_dir / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
 
@@ -610,10 +616,6 @@ def main() -> int:
                     decode_to_null(ffmpeg, output_path) if output_available else (1, 0.0, "missing_output")
                 )
 
-                if repeat == target_repeats and output_available:
-                    target_base = artifact_dir / video.stem / scheme.code
-                    pass  # Figure output omitted from this code package.
-
                 integrity, integrity_note = (
                     integrity_status(source_info, output_info, decode_returncode, output_path)
                     if status == "ok"
@@ -665,17 +667,16 @@ def main() -> int:
     summary = summarize_measurements(measurements)
     write_csv(output_dir / "average_compression_results.csv", summary, SUMMARY_FIELDS)
 
-    end_to_end = build_end_to_end(summary, packet_sizes)
+    end_to_end = build_end_to_end(summary, packet_sizes, include_decode=include_decode)
     write_csv(output_dir / "end_to_end_results.csv", end_to_end, END_FIELDS)
     write_csv(output_dir / "end_to_end_results_ms_detail.csv", end_to_end, END_FIELDS_MS_DETAIL)
 
     print(f"[done] measurements: {output_dir / 'compression_measurements.csv'}")
     print(f"[done] averages: {output_dir / 'average_compression_results.csv'}")
     print(f"[done] end-to-end: {output_dir / 'end_to_end_results.csv'}")
-    print(f"[done] last decode artifacts: {artifact_dir}")
+    print(f"[done] latency {mode}")
     return 0
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

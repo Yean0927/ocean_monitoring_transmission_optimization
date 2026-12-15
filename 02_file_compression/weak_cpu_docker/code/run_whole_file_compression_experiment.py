@@ -1,40 +1,18 @@
-
-# Paths for the consolidated ocean package.
-import os
-from pathlib import Path
-OCEAN_ROOT = next(p for p in Path(__file__).resolve().parents if (p / '.ocean-root').is_file())
-OCEAN_DATA = Path(os.environ.get('OCEAN_DATA_DIR', str(OCEAN_ROOT / 'data'))).expanduser().resolve()
-OCEAN_IMAGE_DIR = Path(os.environ.get('OCEAN_IMAGE_DIR', str(OCEAN_ROOT / 'data/images'))).expanduser().resolve()
-OCEAN_NS3 = Path(os.environ.get('OCEAN_NS3_ROOT', str(OCEAN_ROOT / 'raw_experiments/cache_exam/ns3-simulation-main/.tooling/ns-allinone-3.42/ns-3.42'))).expanduser().resolve()
-
 #!/usr/bin/env python3
-#
 # SPDX-License-Identifier: GPL-2.0-only
-#
-# Run whole-file compression experiments for ocean observation data.
-#
-# This is experiment B: compression context is each source file, while
-# packet_size is only used to report transfer fragmentation after compression.
+"""Measure each source independently. Transfer fragments are counted after compression."""
 
 import argparse
-import csv
 import gzip
 import io
-import math
-import sys
 import time
 from collections import defaultdict
 from pathlib import Path
 
-
-ROOT = Path(__file__).resolve().parent
-if str(ROOT / "python-packages") not in sys.path and (ROOT / "python-packages").exists():
-    sys.path.insert(0, str(ROOT / "python-packages"))
-if str(Path(__file__).resolve().parent) not in sys.path:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from run_edge_compression_experiment import (  # noqa: E402
-    ALGORITHMS as PACKET_ALGORITHMS,
+from text_codecs import (
+    ALGORITHMS,
+    OCEAN_ROOT,
+    OCEAN_DATA,
     DEFAULT_BANDWIDTHS_MBPS,
     DEFAULT_PACKET_SIZES,
     NATIVE_CODEC_BIN,
@@ -56,9 +34,6 @@ from run_edge_compression_experiment import (  # noqa: E402
     values_equal,
     write_csv,
 )
-
-
-ALGORITHMS = [*PACKET_ALGORITHMS, "lz4", "zstd_3"]
 
 
 def whole_file_packet(dataset):
@@ -313,22 +288,6 @@ def measure_source_file(dataset, algorithm, repeat, args):
     }
 
 
-def write_csv_rows(path, rows, fieldnames):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def format_float(value):
-    if isinstance(value, float):
-        if math.isnan(value):
-            return ""
-        return f"{value:.9f}"
-    return value
-
-
 def main():
     parser = argparse.ArgumentParser(description="Run ocean whole-file compression experiments.")
     parser.add_argument(
@@ -350,11 +309,11 @@ def main():
     parser.add_argument("--packet-sizes", default=",".join(str(item) for item in DEFAULT_PACKET_SIZES), help="Transfer packet sizes in bytes.")
     parser.add_argument("--bandwidths-mbps", default=",".join(str(item) for item in DEFAULT_BANDWIDTHS_MBPS), help="Bandwidths in Mbps.")
     parser.add_argument("--cpu-limit-label", default="100", help="Label for externally enforced CPU limit.")
-    parser.add_argument("--repeats", type=int, default=1, help="Repeated measurements per dataset/algorithm.")
+    parser.add_argument("--repeats", type=int, default=5, help="Repeated measurements per dataset/algorithm.")
     parser.add_argument(
         "--numeric-codec-backend",
         choices=["auto", "python", "native"],
-        default="auto",
+        default="python",
         help="Backend for Gorilla/Chimp numeric codecs. auto uses native binary when present.",
     )
     parser.add_argument(
@@ -447,9 +406,9 @@ def main():
                         log_file_measurements.extend(file_rows)
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    write_csv_rows(output_dir / "packet_summary.csv", normalized_rows(summary_rows), summary_fields)
-    write_csv_rows(output_dir / "compression_measurements.csv", normalized_rows(measurement_rows), measurement_fields)
-    write_csv_rows(
+    write_csv(output_dir / "packet_summary.csv", normalized_rows(summary_rows), summary_fields)
+    write_csv(output_dir / "compression_measurements.csv", normalized_rows(measurement_rows), measurement_fields)
+    write_csv(
         output_dir / "log_file_compression_measurements.csv", normalized_rows(log_file_measurements), measurement_fields,
     )
 
@@ -461,9 +420,9 @@ def main():
         "T_total_ms",
         "latency_reduction_pct",
     ]
-    write_csv_rows(output_dir / "end_to_end_results.csv", normalized_rows(end_to_end_rows), end_to_end_fields)
+    write_csv(output_dir / "end_to_end_results.csv", normalized_rows(end_to_end_rows), end_to_end_fields)
     log_file_end_to_end_rows = build_end_to_end_rows(log_file_measurements, bandwidths)
-    write_csv_rows(
+    write_csv(
         output_dir / "log_file_end_to_end_results.csv", normalized_rows(log_file_end_to_end_rows), end_to_end_fields,
     )
 
@@ -479,7 +438,7 @@ def main():
         "best_latency_reduction_pct",
         "best_compression_ratio",
     ]
-    write_csv_rows(output_dir / "best_algorithm_by_scenario.csv", normalized_rows(best_rows), best_fields)
+    write_csv(output_dir / "best_algorithm_by_scenario.csv", normalized_rows(best_rows), best_fields)
     print(f"Output directory: {output_dir}")
 
 

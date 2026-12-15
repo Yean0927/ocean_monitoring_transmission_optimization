@@ -1,3 +1,22 @@
-# 实验原始输入
+# 复现实验所用输入
 
-本目录包含 D1–D4 文本/海流日志、视频样本和本次补齐的九张 PNG 原始图片。图片来自原 experiment_data/images，原始来源目录也完整保留在 ocean/raw_experiments/experiment_data。代码默认读取本目录，可通过 OCEAN_DATA_DIR / OCEAN_IMAGE_DIR 覆盖。
+| 输入 | 使用位置 | 说明 |
+|---|---|---|
+| [text_files](text_files/) | §4.2、§4.5、第 6 章 | 共六份原始文件。D1、D2、D3 各一份，D4 有三份海流日志 |
+| [八张参考帧](../02_file_compression/image_compression/image_compression/screenshots/) | §4.4 | 八个 MP4 视频各一张。文件名和 SHA-256 见[输入清单](../02_file_compression/image_compression/image_compression/provenance/input-manifest.csv) |
+| [images](images/) | 第 6 章 | 九段视频各取一帧，含 MKV。生成系统载荷时按图片大小选中位数 258,715 B。抽帧信息见 [frame_metadata.tsv](images/frame_metadata.tsv) |
+| `video_samples/` | §4.3、§4.6、第 6 章 | 八个 MP4、一个 MKV。视频原件单独存放，Git 只记录[文件名及 SHA-256](video_samples.sha256) |
+| [cache_reference_results](cache_reference_results/) | 第 5 章 | FIFO 扫描和优先级逐流测量。表 5-3 的 Priority-Utility 对应 CSV 中的 Priority-Utility-Ti |
+
+## 在新的检出目录中准备视频
+
+将清单中的九个原文件放在 `data/video_samples/`，从仓库根目录核对文件，再恢复系统仿真所需的媒体载荷。
+
+```bash
+shasum -a 256 -c data/video_samples.sha256
+python3 04_ablation_experiments/system_20260928/restore_media.py
+```
+
+第三章的样本、第四章的文本及图片实验、第五章的缓存实验和第六章已归档轨迹的核验均可独立进行。复跑视频压缩或重新运行完整系统仿真需要视频原件。系统准备目录中的文本载荷已随 Git 保存，视频和图片载荷从上述输入恢复。
+
+`OCEAN_DATA_DIR` 可将文本与视频的读取目录指向另一份包含 `text_files/`、`video_samples/` 的数据根目录。第六章重新生成输入使用的九张图片可用 `OCEAN_IMAGE_DIR` 指定。

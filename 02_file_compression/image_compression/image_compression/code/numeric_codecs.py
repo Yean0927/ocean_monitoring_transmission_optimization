@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-# Extracted unchanged from run_edge_compression_experiment.py; see provenance/README.md.
+# Gorilla and Chimp bit-stream implementations used by the PNG byte adapters.
 import struct
 
 

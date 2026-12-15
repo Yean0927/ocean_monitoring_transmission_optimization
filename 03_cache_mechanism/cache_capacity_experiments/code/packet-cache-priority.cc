@@ -305,8 +305,10 @@ class CacheApplication : public Application
                    const std::vector<uint32_t>& recordBytes,
                    const std::vector<uint32_t>& packetBytes,
                    const std::vector<double>& ratesMbps,
-                   double cacheCapacityMb)
+                   double cacheCapacityMb,
+                   bool archiveV1)
     {
+        m_archiveV1 = archiveV1;
         m_socket = socket;
         m_destination = InetSocketAddress(destination, 9000);
         m_samples = samples;
@@ -410,7 +412,10 @@ class CacheApplication : public Application
 
         const double bitsPerSecond = m_ratesMbps[stream] * 1000000.0;
         Time nextDelay = Seconds(generatedBytes * 8.0 / bitsPerSecond);
-        if (stream == VIDEO_STREAM_INDEX)
+        // The archived Chapter 5 results (f92e3c32) rounded each chunk
+        // interval separately. Current one-second records anchor offsets
+        // to the record start. The two schedules differ by nanoseconds.
+        if (stream == VIDEO_STREAM_INDEX && !m_archiveV1)
         {
             const uint32_t emittedBytes = m_recordBytes[stream] - m_generationRemainingBytes[stream];
             if (emittedBytes == generatedBytes)
@@ -918,6 +923,7 @@ class CacheApplication : public Application
     std::vector<uint32_t> m_packetBytes = {76, 43, 128, 1041, 1472, 1472};
     std::vector<double> m_ratesMbps = {0.000050665, 0.000028665, 0.051200, 0.000069400, 1.667848, 0.413944};
     Time m_videoRecordStart;
+    bool m_archiveV1 = false;
     std::vector<uint32_t> m_generationRemainingBytes = std::vector<uint32_t>(STREAMS.size(), 0);
     std::vector<double> m_metricsSnapshot = std::vector<double>(STREAMS.size(), 0.0);
     std::vector<Checkpoint> m_checkpoints;
@@ -1084,6 +1090,7 @@ int main(int argc, char* argv[])
     uint64_t seed = 31;
     double linkUpdateSeconds = DEFAULT_LINK_UPDATE_SECONDS;
     double cacheCapacityMb = DEFAULT_CACHE_CAPACITY_MB;
+    bool archiveV1 = false;
     std::string recordSizes = "76,43,128,1041,208481,258715";
     std::string packetSizes = "76,43,128,1041,1472,1472";
     std::string ratesMbps = "0.000050665,0.000028665,0.051200,0.000069400,1.667848,0.413944";
@@ -1098,6 +1105,7 @@ int main(int argc, char* argv[])
     cmd.AddValue("seed", "Random seed", seed);
     cmd.AddValue("linkUpdateSeconds", "Link update interval; raw CSV samples are linearly interpolated", linkUpdateSeconds);
     cmd.AddValue("cacheCapacityMb", "Application cache capacity in decimal MB", cacheCapacityMb);
+    cmd.AddValue("archiveV1", "Use archived per-chunk video timing", archiveV1);
     cmd.AddValue("recordSizes", "Six logical record sizes in bytes: D1,D2,D3,D4,V1,I1", recordSizes);
     cmd.AddValue("packetSizes", "Six transport payload sizes in bytes: D1,D2,D3,D4,V1,I1", packetSizes);
     cmd.AddValue("ratesMbps", "Six generation rates in Mbps: D1,D2,D3,D4,V1,I1", ratesMbps);
@@ -1215,7 +1223,8 @@ int main(int argc, char* argv[])
                       recordBytes,
                       packetBytes,
                       rates,
-                      cacheCapacityMb);
+                      cacheCapacityMb,
+                      archiveV1);
     nodes.Get(0)->AddApplication(source);
     source->SetStartTime(Seconds(0));
     source->SetStopTime(Seconds(duration + 2.0));

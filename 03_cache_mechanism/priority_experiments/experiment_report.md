@@ -35,14 +35,14 @@ V1 和 I1 的记录在传输层分别使用最多 1472 B 的 chunk。V1 的记�
 
 I1 图片数据的固定优先级为 `P2`，与普通气象数据同属中等优先级；在 `Priority-SP` 中其静态权重为 2。
 
-| 数据流 | 原始记录大小(B) | transport payload(B) | 记录/UDP chunk 频率 | 生成速率(Mbps) | 
-| --- | ---: | ---: | ---: | ---: | 
-| D1 大浮标气象数据 | 76 | 76 | 0.083333 Hz（12 s/次） | 0.000050665 | 
-| D2 普通气象数据 | 43 | 43 | 0.083333 Hz（12 s/次） | 0.000028665 | 
-| D3 波浪传感器数据 | 128 | 128 | 50 Hz（0.02 s/次） | 0.051200 | 
-| D4 ADCP 海流数据 | 1041 | 1041 | 0.008333 Hz（120 s/次） | 0.000069400 | 
-| V1 海洋视频数据 | 4,354,778 | 1472 | 约 20.89 s/记录；约 141.63 Hz（chunk） | 1.667848 | 
-| I1 图片数据 | 258,715 | 1472 | 0.2 Hz（记录）；约 35.2 Hz（UDP chunk） | 0.413944 | 
+| 数据流 | 原始记录大小(B) | transport payload(B) | 记录/UDP chunk 频率 | 生成速率(Mbps) |
+| --- | ---: | ---: | ---: | ---: |
+| D1 大浮标气象数据 | 76 | 76 | 0.083333 Hz（12 s/次） | 0.000050665 |
+| D2 普通气象数据 | 43 | 43 | 0.083333 Hz（12 s/次） | 0.000028665 |
+| D3 波浪传感器数据 | 128 | 128 | 50 Hz（0.02 s/次） | 0.051200 |
+| D4 ADCP 海流数据 | 1041 | 1041 | 0.008333 Hz（120 s/次） | 0.000069400 |
+| V1 海洋视频数据 | 4,354,778 | 1472 | 约 20.89 s/记录；约 141.63 Hz（chunk） | 1.667848 |
+| I1 图片数据 | 258,715 | 1472 | 0.2 Hz（记录）；约 35.2 Hz（UDP chunk） | 0.413944 |
 
 ## 3. 优先级机制、论文依据与实验设定
 
@@ -120,7 +120,7 @@ V_i = num_i / (l_i * z_i)
 lambda_i = rate_mbps_i * 10^6 / (8 * record_size_i)
 mu_i = capacity_mbps(t) * 10^6 / (8 * record_size_i)
 
-Z = sum(k^(-theta), k=1..N) 
+Z = sum(k^(-theta), k=1..N)
 w_i = i^(-theta) / Z     -- 计算价值（根据流行度编号）
 
 rho_i = lambda_i / mu_i
@@ -287,36 +287,13 @@ produced = C + S0 + L + D + P
 
 ## 7. 可复现性
 
-ns-3 安装目录：`ns3-simulation-main/.tooling/ns-allinone-3.42/ns-3.42`。
+按[缓存复现说明](../README.md)编译 ns-3.42，在仓库根目录运行归档参数。
 
-单次构建：
-
-```bash
-cd /Users/yean/program/海洋监测/cache_exam
-export PATH="/Users/yean/Library/Python/3.9/bin:$PATH"
-cmake --build ns3-simulation-main/.tooling/ns-allinone-3.42/ns-3.42/cmake-cache --target scratch_packet-cache-priority -j2
+```sh
+bash scripts/cache-priority.sh --archive-v1
 ```
 
-完整实验：
-
-```bash
-cd /Users/yean/program/海洋监测/cache_exam
-python3 packet_level_cache_priority_experiment.py
-```
-
-异构记录大小与 transport chunk 实验（参数顺序为 D1,D2,D3,D4,V1,I1）：
-
-```bash
-python3 packet_level_cache_priority_experiment.py \
-  --link-update-seconds 30 \
-  --record-sizes 76,43,128,1041,4354778,258715 \
-  --packet-sizes 76,43,128,1041,1472,1472 \
-  --rates-mbps 0.000050665,0.000028665,0.051200,0.000069400,1.667848,0.413944
-```
-
-命令中的 V1 使用九个实际视频文件大小的中位数 4,354,778 B，以及逐文件“大小÷时长”的中位速率 1.667848 Mbps。直接运行 `python3 packet_level_cache_priority_experiment.py` 使用同一套默认参数。
-
-随机种子固定为 31；链路 CSV 中 `time_min=60.0` 仅为绘图终点，不执行额外时间步。
+论文表 5-1 和当前入口默认使用每秒 208,481 B 的 V1 记录。本报告及[全程分流结果](../../data/cache_reference_results/priority_experiments/packet_level_cache_priority_60min_by_stream.csv)按 4,354,778 B 一条记录运行。表 5-3 使用的效用策略为 `Priority-Utility-Ti`，保留全部七策略便于核对第 7 章。
 
 ## 8. 实验结果分析与结论
 
@@ -369,20 +346,3 @@ python3 packet_level_cache_priority_experiment.py \
 本轮 CSV 的 `capacity_mbps` 全部为 2 Mbps，S1、S2、S3 的差异主要来自 RTT 和包丢失率时序。因此，本轮结果可以比较相同容量、不同链路质量下五种机制的缓存保护分配，但不能单独证明 `Priority-MaxF` 已经充分验证了对真实带宽升降的自适应能力。后续应补充具有实际容量变化的 CSV，并开展缓存容量、`alpha_prom`、`l_i`、`theta`、流速率和 packet 大小的敏感性实验。
 
 综上，本实验的最终结论不是选出一个适用于所有场景的唯一优先级算法，而是验证了一组可配置的静态和动态优先级机制：两类机制都能在有限缓存下改善数据保护，区别在于它们对“业务确定性、实时性、公平性和负载适应性”的侧重点不同。实际系统应先明确自身场景的保护目标，再据此选择机制并标定参数，最后用与现场链路和数据分布一致的回放数据进行验证。
-
-
-## 整理附件：既有结果图
-
-以下图片从已有结果中原样收录，没有重新绘制或重新运行；数据窗口与指标分别按图注和原图标注解释。
-
-既有 S3 分流丢失率图，按原图口径保留。
-
-![既有 S3 分流丢失率图，按原图口径保留。](images/packet-loss-rate-by-stream-S3.png)
-
-既有 S3 分流送达图；仅展示原图选择的四种机制，不替代正文全部策略结果。
-
-![既有 S3 分流送达图；仅展示原图选择的四种机制，不替代正文全部策略结果。](images/packet-delivery-success-rate-by-stream-S3.png)
-
-既有 0–60 min 尚未丢失比例图：包含已送达与仍待传部分，不等同于成功送达率。
-
-![既有 0–60 min 尚未丢失比例图：包含已送达与仍待传部分，不等同于成功送达率。](images/packet-non-loss-rate-by-stream-60min.png)

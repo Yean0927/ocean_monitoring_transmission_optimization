@@ -10,5 +10,5 @@ exec "$OCEAN_PYTHON" 01_adaptive_protocol_selection/protocol_scripts/run-all-pro
     --traffic-mode random-interval \
     --packet-size-ranges 128:512,256:1024,512:1448,1024:2048,1448:4096 \
     --send-interval-ranges 1:5,5:20,20:80,80:200 \
-    --file-size-mb 0.2 --duration 1 --no-plot \
+    --file-size-mb 0 --duration 2 \
     --output-dir "$output" "$@"

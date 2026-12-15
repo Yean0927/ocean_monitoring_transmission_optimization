@@ -1,0 +1,8 @@
+# Retain byte-exact source data and serialized payloads for checksum verification.
+data/text_files/* -text
+*.csv -text
+*.raw binary
+*.encoded binary
+*.joblib binary
+*.bin binary
+**/validation-run/encoded/* binary

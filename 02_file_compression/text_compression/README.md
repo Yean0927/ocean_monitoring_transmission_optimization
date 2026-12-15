@@ -1,28 +1,44 @@
 # 七种文本压缩算法对比
 
-本实验比较 LZ4、ZSTD-3、Gzip、Gorilla、Chimp、Parquet+ZSTD 和 Parquet+Snappy。主入口复用弱 CPU 模块的整文件实现。Gorilla／Chimp 使用 Python 后端，时间序列解析和 Parquet 建表计入压缩时间。
+[表 4-3 和图 3、图 4](experiment_report.md) 使用 macOS ARM 主机上的复测结果。[表 4-7](../weak_cpu_docker/experiment_report_without_decode.md) 使用 x86 主机和 Docker 的测量。两组使用相同的整文件程序，分别计时和选优。所有命令从仓库根目录执行。
 
-## 复现报告第 4.2 节
+本目录 `results/` 中的 CSV 来自 macOS ARM 复测，`cpu_limit` 为 `macOS-arm64-unlimited`。文件名中的 Docker 表示沿用同一套程序。原项目保留了 x86 Docker 各档的报告汇总，未找到完整的逐次测量 CSV。
 
-在仓库根目录运行。输入为 `data/text_files/` 的六个源文件，可用 `OCEAN_DATA_DIR` 指定数据根目录。
+## 核验已有测量
+
+只重新汇总时，Python 标准库即可处理归档的 140 条数据集记录与 105 条 D4 逐文件记录。下面的命令会创建独立的输出目录，两个 `cmp` 均应成功。
 
 ```bash
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r \
-  02_file_compression/text_compression/code/requirements.txt
+src=02_file_compression/text_compression/results
+mkdir -p runs
+out=$(mktemp -d "$PWD/runs/text-check.XXXXXXXX")
+bash scripts/text-compression.sh --measurements "$src/compression_measurements.csv" --output-dir "$out"
+cmp "$src/best_algorithm_by_mean.csv" "$out/best_algorithm_by_mean.csv"
+cmp "$src/docker_codec_comparison.csv" "$out/docker_codec_comparison.csv"
+```
+
+## Docker 七算法对比
+
+准备六份源文件到 `data/text_files/`，或用 `OCEAN_DATA_DIR` 指向包含 `text_files/` 的目录。构建一次镜像后即可分别测量不限额容器和四个受限档。各档的 CPU 配额、内存和失败记录见[受限实验报告](../weak_cpu_docker/experiment_report_without_decode.md)。
+
+```bash
+docker build -t ocean-weak-cpu:local -f scripts/weak-cpu.Dockerfile 02_file_compression/weak_cpu_docker/code
+for profile in host 4C-0.2V-2GB 4C-0.4V-2GB 4C-0.8V 4C-1.6V
+do
+  bash scripts/text-compression.sh --profile "$profile"
+done
+```
+
+每次运行独立写入 `runs/text-seven-codecs.*`。每个文件与算法组合默认重复五次。输出的 `docker_codec_comparison.csv` 包含四类数据、七种算法、三个带宽的 84 组结果。`best_algorithm_by_mean.csv` 包含 12 个最优方案。若要核对测量过程，可按第 7.3 节直接运行 `bash scripts/weak-cpu-text.sh 4C-0.8V`，再对测量目录中的 `compression_measurements.csv` 使用 `--measurements`。
+
+## 在本机复测并绘图
+
+在已激活的 Python 3.12 环境执行下列命令。绘图需要中文字体。Gorilla 和 Chimp 默认使用 Python 实现。目录中的 Rust 编码器为可选后端，归档结果使用 Python。
+
+```bash
+python -m pip install -r 02_file_compression/text_compression/code/requirements.txt
+export OCEAN_PYTHON="$(command -v python)"
 bash scripts/text-compression.sh --local --figures
 ```
 
-每个源文件和算法组合测量五次。脚本按 4096 B 统计压缩后的传输分片，在 2、4、10 Mbps 下按字节数估算传输时间。D4 三份日志独立转换、压缩、解压和校验。汇总时先求每份日志的五次均值，再对三份日志等权平均。每档带宽按平均端到端时延缩短率选取最优算法。
-
-默认输出到 `runs/text-seven-codecs.*`，可用 `--output-dir` 指定目录。
-
-- `best_algorithm_by_mean.csv` 保存表 4-3 所需的 12 个最优算法及指标。
-- `docker_codec_comparison.csv` 保存 84 组对比结果，含压缩比、压解耗时、传输时间、时延缩短率及两种排名。
-- `compression_measurements.csv` 保存数据集级测量，`log_file_compression_measurements.csv` 保存 D4 逐文件测量。
-- `figures/` 保存报告图 3 的 10 Mbps 时延缩短率图与图 4 的压缩比图，包含 PNG 和 PDF。图中文字需要系统中文字体。
-
-同一入口支持 `--profile` 运行已有镜像的 Docker 资源规格。已有原始测量时，可用 `--measurements` 重新汇总，并将 D4 逐文件测量 CSV 放在同一目录。报告本轮数据来自 macOS ARM 上的本机复测，压解时延随运行环境变化。
-
-[旧版五类文本实验归档](../../historical_versions/02_file_compression/text_compression/README.md)
+传入 `--measurements` 时也可加 `--figures`，从一批完整测量重新绘制图 3 和图 4。不同处理器、容器限额和库版本会影响实测耗时。

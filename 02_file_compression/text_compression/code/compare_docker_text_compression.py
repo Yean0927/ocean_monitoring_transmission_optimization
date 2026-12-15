@@ -15,7 +15,7 @@ CODE_DIR = Path(__file__).resolve().parent
 DOCKER_CODE = CODE_DIR.parent.parent / "weak_cpu_docker" / "code"
 sys.path.insert(0, str(DOCKER_CODE))
 
-from run_edge_compression_experiment import (  # noqa: E402
+from text_codecs import (  # noqa: E402
     DEFAULT_BANDWIDTHS_MBPS,
     OCEAN_ROOT,
     build_end_to_end_rows,
@@ -83,6 +83,7 @@ def load_log_file_rows(path, rows):
 
 
 def compare_measurements(path, bandwidths):
+    source = path.relative_to(OCEAN_ROOT) if path.is_relative_to(OCEAN_ROOT) else path
     rows = read_existing_csv(path)
     if not rows:
         raise ValueError(f"No compression measurements in {path}")
@@ -146,7 +147,7 @@ def compare_measurements(path, bandwidths):
                     values = [float(row[field]) for row in valid if row[field] != ""]
                     averages[f"mean_{field}"] = mean(values) if values else ""
                 by_bandwidth[bandwidth].append({
-                    "source_measurements": str(path),
+                    "source_measurements": str(source),
                     "cpu_limit": profile,
                     "dataset": dataset,
                     "packet_size": packet_size,

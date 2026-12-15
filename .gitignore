@@ -1,36 +1,37 @@
+.DS_Store
 __pycache__/
 *.py[cod]
-.venv/
+.venv*/
 python-packages/
 target/
 runs/
-*.png
-*.jpg
-*.jpeg
-*.svg
-*.pdf
-.DS_Store
-checks.md
+*.log
+!data/text_files/*.log
 
-# 排除文本数据及其归档副本
-文本文件/
-*海流log-info-*.log
-2020年大浮标气象数据.txt
-浮标中心波浪传感器.txt
-气象数据.txt
-
-# 排除图片、视频和原始数据
-视频样本/
-图片文件/
-*.raw
-*.tif
-*.tiff
-*.bmp
-*.gif
-*.webp
+# Original video samples are supplied separately (see data/README.md).
 *.mp4
 *.mkv
 *.mov
 *.avi
 *.webm
 *.m4v
+*.raw
+!/04_ablation_experiments/system_20260928/prepared/assets/D[1-4]-*.raw
+
+# Keep only images and figures used by the report.
+*.png
+*.jpg
+*.jpeg
+*.svg
+*.webp
+*.tif
+*.tiff
+*.bmp
+*.gif
+*.pdf
+!/reports/海洋观测平台数据传输技术报告最终版.pdf
+!/data/images/*.png
+!/02_file_compression/image_compression/image_compression/screenshots/*.png
+!/02_file_compression/image_compression/image_compression/results/validation-run/encoded/*
+!/02_file_compression/text_compression/results/figures/*.png
+!/02_file_compression/text_compression/results/figures/*.pdf

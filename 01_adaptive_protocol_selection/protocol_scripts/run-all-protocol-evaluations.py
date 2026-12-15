@@ -8,7 +8,6 @@
 import argparse
 import csv
 import os
-import random
 import re
 import subprocess
 from pathlib import Path
@@ -37,8 +36,8 @@ QUIC_RANDOM_EXP = QUIC_ROOT / "build" / "contrib" / "quic" / "examples" / "ns3.3
 THROUGHPUT_RE = re.compile(r"averageThroughput=([0-9.]+) Mbit/s")
 
 SCENARIOS = {
-    "china-us": 237.886,
-    "hangzhou-lanzhou": 5.853,
+    "rtt-80": 80.0,
+    "rtt-150": 150.0,
 }
 
 TCP_TYPES = {
@@ -70,19 +69,6 @@ def configure_quic_root(path):
 
 def parse_list(value, cast):
     return [cast(item.strip()) for item in value.split(",") if item.strip()]
-
-
-def parse_loss_range(value):
-    start, stop, step = [float(item.strip()) for item in value.split(":", 2)]
-    if step <= 0 or stop < start:
-        raise ValueError("--loss-range must use start:stop:positive_step")
-    values = []
-    current = start
-    epsilon = step / 1000.0
-    while current <= stop + epsilon:
-        values.append(round(current, 6))
-        current += step
-    return values
 
 
 def parse_interval_ranges(value):
@@ -125,17 +111,6 @@ def parse_packet_size_ranges(value, fixed_packet_size):
     if not ranges:
         raise ValueError("At least one packet size range is required.")
     return ranges
-
-
-def parse_random_loss_spec(value, seed):
-    count_text, low_text, high_text = value.split(":", 2)
-    count = int(count_text)
-    low = float(low_text)
-    high = float(high_text)
-    if count <= 0 or low < 0 or high < low:
-        raise ValueError("--random-loss-count must use count:min:max")
-    rng = random.Random(seed)
-    return [round(rng.uniform(low, high), 6) for _ in range(count)]
 
 
 def parse_scenarios(value):
@@ -308,11 +283,7 @@ def write_csv(path, rows):
 def write_summary(path, rows):
     with path.open("w") as stream:
         stream.write("# Combined Experiment Summary\n\n")
-        stream.write("All commands were launched from the unified runner:\n\n")
-        stream.write("```bash\n")
-        stream.write(f"cd {ROOT}\n")
-        stream.write("python3 scratch/run-all-protocol-evaluations.py\n")
-        stream.write("```\n\n")
+        stream.write("See protocol-evaluation-results.csv for the individual commands.\n\n")
         for row in rows:
             throughput = row["throughput_mbps"]
             if throughput == "":
@@ -337,37 +308,26 @@ def write_summary(path, rows):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--capacities", default="0.5,1,2")
-    parser.add_argument("--losses", default="0.01,0.03")
-    parser.add_argument(
-        "--loss-range",
-        default="",
-        help="Continuous loss range in start:stop:step format, for example 0.001:0.08:0.002",
-    )
-    parser.add_argument(
-        "--random-loss-count",
-        default="",
-        help="Additional random loss samples in count:min:max format, for example 20:0.001:0.12",
-    )
-    parser.add_argument("--seed", type=int, default=11)
+    parser.add_argument("--capacities", default="0.2,0.3,0.5,0.75,1,1.5,2,3,4,5")
+    parser.add_argument("--losses", default="0.002,0.005,0.01,0.02,0.04,0.06,0.08,0.12,0.16,0.2")
     parser.add_argument(
         "--traffic-mode",
         choices=["bulk", "random-interval"],
-        default="bulk",
+        default="random-interval",
     )
     parser.add_argument(
         "--send-interval-ranges",
-        default="1:10",
+        default="1:5,5:20,20:80,80:200",
         help="Comma-separated min_ms:max_ms ranges, for example 1:5,5:20,20:80",
     )
     parser.add_argument("--packet-size", type=int, default=1448)
     parser.add_argument(
         "--packet-size-ranges",
-        default="",
+        default="128:512,256:1024,512:1448,1024:2048,1448:4096",
         help=(
             "Comma-separated min_bytes:max_bytes ranges for true random packet sizes "
             "in TCP random-interval mode, for example 256:1024,512:1448. "
-            "If omitted, --packet-size is used as a fixed size."
+            "If empty, --packet-size is used as a fixed size."
         ),
     )
     parser.add_argument(
@@ -384,10 +344,10 @@ def main():
         default="",
         help=(
             "Comma-separated scenario list in name:rtt_ms format. "
-            "Default uses built-in china-us and hangzhou-lanzhou."
+            "Defaults to RTTs of 80 and 150 ms."
         ),
     )
-    parser.add_argument("--duration", type=float, default=5.0)
+    parser.add_argument("--duration", type=float, default=2.0)
     parser.add_argument("--output-dir", default="scratch/protocol-evaluation-results")
     parser.add_argument(
         "--quic-root",
@@ -395,15 +355,12 @@ def main():
         help="Path to the external ns-3.32 QUIC tree. Can also be set with NS3_QUIC_ROOT.",
     )
     parser.add_argument("--skip-quic", action="store_true")
-    parser.add_argument("--no-plot", action="store_true")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args()
     configure_quic_root(args.quic_root)
 
     capacities = parse_list(args.capacities, float)
-    losses = parse_loss_range(args.loss_range) if args.loss_range else parse_list(args.losses, float)
-    if args.random_loss_count:
-        losses.extend(parse_random_loss_spec(args.random_loss_count, args.seed))
+    losses = parse_list(args.losses, float)
     losses = sorted(set(round(loss, 6) for loss in losses))
     interval_ranges = parse_interval_ranges(args.send_interval_ranges)
     packet_size_ranges = parse_packet_size_ranges(args.packet_size_ranges, args.packet_size)
@@ -553,8 +510,6 @@ def main():
 
     write_csv(output_dir / "protocol-evaluation-results.csv", rows)
     write_summary(output_dir / "result-summary.md", rows)
-    if not args.no_plot:
-        pass  # Figure output omitted from this code package.
 
     print(f"Results written to {output_dir}")
 

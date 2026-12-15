@@ -13,7 +13,6 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PROTOCOLS = ["TCP_CUBIC", "TCP_BBR", "QUIC_BBR"]
 
 
 def as_float(row, key, default=0.0):
@@ -193,11 +192,6 @@ def write_summary(path, anchors, samples):
             "traffic model. The jittered samples are generated from these real anchors and "
             "are not independent NS-3 runs.\n\n"
         )
-        stream.write(
-            "The real anchors keep their measured label distribution. By default, the jittered "
-            "training samples also preserve the anchor-driven label tendency. Use "
-            "`--balance-labels` only for a separate class-balance ablation experiment.\n\n"
-        )
         stream.write("## Real Anchor Label Distribution\n\n")
         for label, count in sorted(anchor_labels.items()):
             stream.write(f"- {label}: {count}\n")
@@ -209,71 +203,30 @@ def write_summary(path, anchors, samples):
             stream.write(f"- {label}: {count}\n")
 
 
-def target_counts(total, labels):
-    base = total // len(labels)
-    remainder = total % len(labels)
-    counts = {label: base for label in labels}
-    for label in labels[:remainder]:
-        counts[label] += 1
-    return counts
-
-
-def build_balanced_samples(anchors, total_samples, rng):
-    anchors_by_label = {
-        label: [anchor for anchor in anchors if anchor["best_protocol"] == label]
-        for label in PROTOCOLS
-    }
-    missing = [label for label, rows in anchors_by_label.items() if not rows]
-    if missing:
-        raise RuntimeError(f"Cannot balance labels with no anchors for: {', '.join(missing)}")
-
-    samples = []
-    counts = target_counts(total_samples, PROTOCOLS)
-    sample_id = 0
-    for label in PROTOCOLS:
-        attempts = 0
-        while sum(1 for row in samples if row["best_protocol"] == label) < counts[label]:
-            anchor = anchors_by_label[label][attempts % len(anchors_by_label[label])]
-            row = jitter_anchor(sample_id, anchor, rng)
-            attempts += 1
-            if row["best_protocol"] != label:
-                if attempts > counts[label] * 20:
-                    raise RuntimeError(f"Cannot build enough balanced samples for {label}")
-                continue
-            samples.append(row)
-            sample_id += 1
-    rng.shuffle(samples)
-    for index, row in enumerate(samples):
-        row["sample_id"] = index
-    return samples
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--anchor-input",
         default="sample_results/protocol_evaluation/real-anchor-labels-random-interval.csv",
     )
-    parser.add_argument("--output-dir", default="sample_results/training_data")
+    parser.add_argument("--output-dir", default=ROOT.parent / "runs" / "protocol-training-data")
     parser.add_argument("--samples", type=int, default=12000)
-    parser.add_argument("--seed", type=int, default=2027)
-    parser.add_argument("--balance-labels", action="store_true")
+    parser.add_argument("--seed", type=int, default=2028)
     args = parser.parse_args()
 
     rng = random.Random(args.seed)
     anchors = load_real_anchors(ROOT / args.anchor_input)
-    if args.balance_labels:
-        samples = build_balanced_samples(anchors, args.samples, rng)
-    else:
-        samples = [
-            jitter_anchor(index, anchors[index % len(anchors)], rng)
-            for index in range(args.samples)
-        ]
-        rng.shuffle(samples)
+    if args.samples < 1:
+        parser.error("--samples must be positive")
+    samples = [
+        jitter_anchor(index, anchors[index % len(anchors)], rng)
+        for index in range(args.samples)
+    ]
+    rng.shuffle(samples)
 
     output_dir = ROOT / args.output_dir
     write_csv(output_dir / "real-anchors-4000.csv", anchors)
-    write_csv(output_dir / "jittered-training-samples-12000.csv", samples)
+    write_csv(output_dir / f"jittered-training-samples-{args.samples}.csv", samples)
     write_summary(output_dir / "dataset-summary.md", anchors, samples)
     print(f"Real NS-3 anchors: {len(anchors)}")
     print(f"Jittered samples: {len(samples)}")

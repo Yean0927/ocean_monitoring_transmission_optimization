@@ -12,16 +12,13 @@ from __future__ import annotations
 import os
 from pathlib import Path
 OCEAN_ROOT = next(p for p in Path(__file__).resolve().parents if (p / '.ocean-root').is_file())
-OCEAN_DATA = Path(os.environ.get('OCEAN_DATA_DIR', str(OCEAN_ROOT / 'data'))).expanduser().resolve()
-OCEAN_IMAGE_DIR = Path(os.environ.get('OCEAN_IMAGE_DIR', str(OCEAN_ROOT / 'data/images'))).expanduser().resolve()
-OCEAN_NS3 = Path(os.environ.get('OCEAN_NS3_ROOT', str(OCEAN_ROOT / 'raw_experiments/cache_exam/ns3-simulation-main/.tooling/ns-allinone-3.42/ns-3.42'))).expanduser().resolve()
+OCEAN_NS3 = Path(os.environ.get('OCEAN_NS3_ROOT', str(OCEAN_ROOT / 'ns-3.42'))).expanduser().resolve()
 
 
 import csv
 import argparse
 import subprocess
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Dict, Iterable, List, Sequence
 
 ROOT = Path(__file__).resolve().parent
@@ -113,6 +110,7 @@ def run_ns3(
     rates_mbps: Sequence[float],
     record_sizes: Sequence[int] = RECORD_SIZES,
     seed: int = SEED,
+    archive_v1: bool = False,
 ) -> List[Dict[str, str]]:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     output = OUTPUT_DIR / ("FULL-%s.csv" % strategy.replace("-", "_"))
@@ -130,7 +128,9 @@ def run_ns3(
         "--packetSizes=%s" % ",".join(str(value) for value in packet_sizes),
         "--ratesMbps=%s" % ",".join(str(value) for value in rates_mbps),
     ]
-    subprocess.run(command, cwd=str(NS3_ROOT), check=True)
+    if archive_v1:
+        command.append("--archiveV1=1")
+    subprocess.run(command, cwd=NS3_ROOT if NS3_ROOT.is_dir() else ROOT, check=True)
     with output.open(newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
     full_summary = next((row for row in rows if row["record_type"] == "summary"), None)
@@ -415,7 +415,7 @@ def write_report(
     video_packet_size = packet_sizes[4]
     result_section = """# 包级缓存策略实验
 
-V1 每 {video_period:g} s 生成 {video_bytes:,} B 视频数据，平均速率 {video_rate:.9g} Mbps。视频切成最多 {video_packet_size} B 的数据块，在各记录周期内按字节速率逐包产生。缓存策略及历史实验设置见[参考报告]({reference_path})。
+V1 每 {video_period:g} s 生成 {video_bytes:,} B 视频数据，平均速率 {video_rate:.9g} Mbps。视频切成最多 {video_packet_size} B 的数据块，在各记录周期内按字节速率逐包产生。缓存策略与归档参数见[实验报告]({reference_path})。
 
 每种策略连续运行 0–60 min 一次，在 23.5、42 和 60 min 记录 S1、S2、S3 区间统计。链路状态按 {link_update_seconds:g} s 更新，随机种子为 {seed}。{rate_validation}
 
@@ -471,13 +471,14 @@ def run(
     rates_mbps: Sequence[float] = RATES_MBPS,
     record_sizes: Sequence[int] = RECORD_SIZES,
     seed: int = SEED,
+    archive_v1: bool = False,
 ) -> List[Dict[str, str]]:
     if not NS3_BINARY.exists():
         raise FileNotFoundError("ns-3 binary not found: %s; build the scratch target first" % NS3_BINARY)
     samples = read_samples()
     rows: List[Dict[str, str]] = []
     for strategy in ALL_STRATEGIES:
-        rows.extend(run_ns3(strategy, link_update_seconds, packet_sizes, rates_mbps, record_sizes, seed))
+        rows.extend(run_ns3(strategy, link_update_seconds, packet_sizes, rates_mbps, record_sizes, seed, archive_v1))
     write_csvs(rows)
     write_report(rows, samples, rates_mbps, record_sizes, packet_sizes, link_update_seconds, seed)
     return rows
@@ -488,7 +489,10 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--link-update-seconds", type=float, default=LINK_UPDATE_SECONDS)
     parser.add_argument("--seed", type=int, default=SEED, help="ns-3 random seed")
-    parser.add_argument("--record-sizes", default=",".join(str(value) for value in RECORD_SIZES))
+    record_options = parser.add_mutually_exclusive_group()
+    record_options.add_argument("--record-sizes", default=",".join(str(value) for value in RECORD_SIZES))
+    record_options.add_argument("--archive-v1", action="store_true",
+                                help="Use archived V1 records (4354778 B) and per-chunk timing instead of Table 5-1")
     parser.add_argument("--packet-sizes", default=",".join(str(value) for value in PACKET_SIZES))
     parser.add_argument("--rates-mbps", default=",".join(str(value) for value in RATES_MBPS))
     parser.add_argument("--output-dir", type=Path, default=RESULTS_DIR)
@@ -502,6 +506,8 @@ def main() -> None:
     FULL_STREAM_CSV = RESULTS_DIR / "packet_level_cache_priority_60min_by_stream.csv"
     LINK_CSV = args.link_csv.expanduser().resolve()
     record_sizes = parse_list(args.record_sizes, int)
+    if args.archive_v1:
+        record_sizes = (*RECORD_SIZES[:4], 4354778, RECORD_SIZES[5])
     packet_sizes = parse_list(args.packet_sizes, int)
     rates_mbps = parse_list(args.rates_mbps, float)
     if len(record_sizes) != 6 or len(packet_sizes) != 6 or len(rates_mbps) != 6:
@@ -510,7 +516,7 @@ def main() -> None:
         parser.error("link update interval, record sizes, packet sizes, and rates must be positive")
     if args.seed <= 0:
         parser.error("--seed must be positive")
-    rows = run(args.link_update_seconds, packet_sizes, rates_mbps, record_sizes, args.seed)
+    rows = run(args.link_update_seconds, packet_sizes, rates_mbps, record_sizes, args.seed, args.archive_v1)
     print("Wrote %s" % REPORT_PATH)
     print("Wrote %s" % SUMMARY_CSV)
     print("Wrote %s" % STREAM_CSV)

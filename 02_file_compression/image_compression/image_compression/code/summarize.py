@@ -108,8 +108,8 @@ def summarize(input_path, output, bandwidths=(2, 1000)):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", type=Path, default=ROOT / "results/reference/measurements.csv")
-    parser.add_argument("--output", type=Path, default=ROOT / "outputs/reference-replot")
+    parser.add_argument("--input", type=Path, default=ROOT / "results/validation-run/measurements.csv")
+    parser.add_argument("--output", type=Path, default=ROOT / "outputs/replot")
     parser.add_argument("--bandwidths", type=float, nargs="+", default=[2, 1000])
     args = parser.parse_args()
     summarize(args.input, args.output, args.bandwidths)

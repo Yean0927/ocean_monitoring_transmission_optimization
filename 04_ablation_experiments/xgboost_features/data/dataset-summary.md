@@ -8,8 +8,6 @@ Jittered samples: 12000
 
 The anchor table contains real protocol measurements. TCP CUBIC, TCP BBR, and QUIC BBR are measured with the same random packet size and random send interval traffic model. The jittered samples are generated from these real anchors and are not independent NS-3 runs.
 
-The real anchors keep their measured label distribution. By default, the jittered training samples also preserve the anchor-driven label tendency. Use `--balance-labels` only for a separate class-balance ablation experiment.
-
 ## Real Anchor Label Distribution
 
 - NO_DELIVERY: 800

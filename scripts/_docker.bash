@@ -12,6 +12,9 @@ run_weak_cpu() {
         options+=(--cpuset-cpus "${OCEAN_CPUSET:-0-$((cores - 1))}"
             --cpu-period 100000 --cpu-quota "$quota" --memory "$memory")
     fi
+    if [[ $profile == 4C-0.2V-2GB || $profile == 4C-0.4V-2GB ]]; then
+        options+=(--memory-swap "$memory")
+    fi
     data_dir=$(cd -- "${OCEAN_DATA_DIR:-$OCEAN_ROOT/data}" && pwd -P)
     mkdir -p "$OCEAN_ROOT/runs"
     output=$(experiment_output "weak-cpu-$script-$profile" "$@")

@@ -11,11 +11,9 @@ import os
 from pathlib import Path
 OCEAN_ROOT = next(p for p in Path(__file__).resolve().parents if (p / '.ocean-root').is_file())
 OCEAN_DATA = Path(os.environ.get('OCEAN_DATA_DIR', str(OCEAN_ROOT / 'data'))).expanduser().resolve()
-OCEAN_IMAGE_DIR = Path(os.environ.get('OCEAN_IMAGE_DIR', str(OCEAN_ROOT / 'data/images'))).expanduser().resolve()
-OCEAN_NS3 = Path(os.environ.get('OCEAN_NS3_ROOT', str(OCEAN_ROOT / 'raw_experiments/cache_exam/ns3-simulation-main/.tooling/ns-allinone-3.42/ns-3.42'))).expanduser().resolve()
+OCEAN_IMAGE_DIR = Path(os.environ.get('OCEAN_IMAGE_DIR', str(OCEAN_DATA / 'images'))).expanduser().resolve()
 
 import argparse, csv, gzip, hashlib, importlib.util, io, json, math, struct, sys, time
-from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
@@ -25,11 +23,10 @@ from xgboost import XGBClassifier
 
 HERE = Path(__file__).resolve().parent
 ROOT = OCEAN_ROOT
-CODECS = ROOT/'historical_versions/02_file_compression/text_compression/code'
+CODECS = ROOT/'02_file_compression/weak_cpu_docker/code'
 sys.path.insert(0, str(CODECS))
-import run_edge_compression_experiment as edge
-import run_parquet_optimization_experiment as columnar
-import run_timeseries_optimization_experiment as ts
+import text_codecs as edge
+from system_text_codecs import build_columnar_table, tables_equal, parse_d4_semantic_numeric, split_numeric_packet
 sys.path.insert(0, str(ROOT/'02_file_compression/video_compression/code'))
 import run_video_compression_experiment as video
 sys.path.insert(0, str(ROOT/'shared/image_codecs'))
@@ -57,16 +54,16 @@ class Preparation:
     def text_encode(self, ds, raw):
         start=time.perf_counter(); sid=ds.dataset_id[:2]
         if sid in ('D1','D3'):
-            table=columnar.build_columnar_table(ds)
+            table=build_columnar_table(ds)
             buf=io.BytesIO()
             pq.write_table(table,buf,compression='zstd',compression_level=6,
                            use_dictionary=True,row_group_size=65536 if sid=='D3' else None)
             payload=buf.getvalue(); mid=time.perf_counter()
             restored=pq.read_table(io.BytesIO(payload)); end=time.perf_counter()
-            if not columnar.tables_equal(table,restored): raise RuntimeError('Parquet roundtrip failed')
+            if not tables_equal(table,restored): raise RuntimeError('Parquet roundtrip failed')
             alg='parquet_zstd6'; scope='typed_columns'; logical=len(table)
         elif sid=='D4':
-            packets=ts.numeric_packets_for_candidate(ds,'d4_semantic_adcp',1024)
+            packets=split_numeric_packet(parse_d4_semantic_numeric(ds), 1024)
             packets=[p for p in packets if p.timestamps]
             if packets:
                 encoded=[edge.encode_numeric_packet(p,'chimp') for p in packets]
@@ -196,6 +193,7 @@ class Preparation:
 
     def media(self):
         images=sorted((OCEAN_IMAGE_DIR).glob('*.png'),key=lambda p:(p.stat().st_size,p.name))
+        if not images: raise FileNotFoundError(f'No PNG files in {OCEAN_IMAGE_DIR}')
         image=images[len(images)//2]; raw=image.read_bytes()
         image_rate=TABLE_RATES_MBPS[5]*1e6/8
         for step in range(math.ceil(self.args.duration/self.args.image_period)):
@@ -206,6 +204,7 @@ class Preparation:
                 arrivals.append((t+(offset+length)/image_rate,offset,length))
             self.item(5,raw,arrivals,t+self.args.image_period,source=image)
         paths=sorted(p for p in (OCEAN_DATA/'video_samples').iterdir() if p.suffix in ('.mp4','.mkv'))
+        if not paths: raise FileNotFoundError(f'No MP4 or MKV files in {OCEAN_DATA / "video_samples"}')
         t=0.;index=0;rate=self.args.video_bytes_per_second
         while t<self.args.duration:
             p=paths[index%len(paths)]; raw=p.read_bytes();arrivals=[]
@@ -283,7 +282,7 @@ class Preparation:
                 dict(stream='V1',record_bytes=4354778,udp_packet_bytes=1472,record_period_s=1,sensors=1,target_mbps=TABLE_RATES_MBPS[4]),
                 dict(stream='I1',record_bytes=258715,udp_packet_bytes=1472,record_period_s=5,sensors=1,target_mbps=TABLE_RATES_MBPS[5]),
             ],
-            generated_raw_bytes=self.generated.tolist(),image_representative_bytes=258715,
+            generated_raw_bytes=self.generated.tolist(),image_representative_bytes=next(item['raw_bytes'] for item in self.items if item['stream'] == 5),
             image_period_s=self.args.image_period,image_quality=self.args.image_quality,video_bytes_per_second=self.args.video_bytes_per_second,
             codec_timing='per-distinct-content measured encode and decode, deterministic replay',
             feature_pacing='per-file nominal fragment interval from actual generated stream byte rate',
@@ -299,10 +298,18 @@ if __name__=='__main__':
     p.add_argument('--image-period',type=float,default=5);p.add_argument('--image-quality',type=int,default=75)
     p.add_argument('--video-bytes-per-second',type=int,default=208481)
     p.add_argument('--target-rates-mbps',default=','.join(map(str,TABLE_RATES_MBPS)))
-    p.add_argument('--output',type=Path,default=HERE/'prepared')
-    p.add_argument('--ffmpeg',default=os.environ.get('FFMPEG', __import__('imageio_ffmpeg').get_ffmpeg_exe()))
+    p.add_argument('--output',type=Path,default=ROOT/'runs/system-ablation-prepared')
+    p.add_argument('--ffmpeg', default=os.environ.get('FFMPEG'))
     args=p.parse_args();WAITS[:]=[float(x) for x in args.text_waits.split(',')];PERIODS[:]=[float(x) for x in args.text_periods.split(',')]
     TABLE_RATES_MBPS[:]=[float(x) for x in args.target_rates_mbps.split(',')]
     if len(WAITS)!=4 or len(PERIODS)!=4 or len(TABLE_RATES_MBPS)!=6 or any(x<=0 for x in WAITS+PERIODS+TABLE_RATES_MBPS+[args.duration,args.image_period,args.video_bytes_per_second]):
         p.error('Exactly four positive waits/periods, six positive target rates and positive production parameters are required')
+    if args.output.resolve() == (HERE / 'prepared').resolve():
+        p.error('Choose a new output directory to preserve the archived prepared inputs.')
+    if not args.ffmpeg:
+        try:
+            from imageio_ffmpeg import get_ffmpeg_exe
+            args.ffmpeg = get_ffmpeg_exe()
+        except ImportError:
+            p.error('Install imageio-ffmpeg or specify an FFmpeg executable with --ffmpeg.')
     Preparation(args).run()

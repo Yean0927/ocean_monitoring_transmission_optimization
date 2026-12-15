@@ -1,40 +1,51 @@
-# Ocean 海洋监测实验项目
+# 海洋观测平台自适应数据传输实验
 
-## 目录与阅读入口
+本分支对应[最终版技术报告](reports/海洋观测平台数据传输技术报告最终版.pdf)第 3 至 6 章。第 7 章中的部分目录名和命令已更新，运行时请使用[复现入口](scripts/README.md)。
 
-| 阶段 | 内容 | 报告 |
+| 报告位置 | 实验与结果 | 运行说明 |
 |---|---|---|
-| [01_自适应协议选择](01_adaptive_protocol_selection/README.md) | 协议评测、数据集、模型训练、推理与原始图表 | [阶段报告](01_adaptive_protocol_selection/reports/README.md) |
-| [02_文件压缩](02_file_compression/README.md) | 文本压缩、视频压缩、弱CPUdocker实验，各自含代码、报告和引用图片 | [阶段报告](02_file_compression/README.md) |
-| [03_缓存机制](03_cache_mechanism/README.md) | 缓存容量实验、不同优先级实验及共用链路状态 | [阶段报告](03_cache_mechanism/README.md) |
-| [04_消融实验](04_ablation_experiments/README.md) | XGBoost 特征消融、最终八组系统消融与五种子结果 | [阶段报告](04_ablation_experiments/reports/README.md) |
-| [05_Case_Study](05_Case_Study/README.md) | 实际编解码和网络资源条件对照 | [阶段报告](05_Case_Study/reports/README.md) |
+| 第 3 章 | [协议评测、增强样本与模型选择](01_adaptive_protocol_selection/reports/adaptive_protocol_selection_report.md) | [协议实验](01_adaptive_protocol_selection/README.md) |
+| §4.2、§4.5 | [七种文本算法](02_file_compression/text_compression/experiment_report.md)与 [Docker 资源配额](02_file_compression/weak_cpu_docker/experiment_report_without_decode.md) | [整文件压缩和结果汇总](02_file_compression/text_compression/README.md) |
+| §4.3、§4.6 | [视频编码与选型](02_file_compression/video_compression/experiment_report.md) | [受限 CPU 与宿主机](02_file_compression/weak_cpu_docker/experiment_report_without_decode.md) |
+| §4.4 | [图片编码和七种通用方法](02_file_compression/image_compression/image_compression/experiment_report.md) | [图片实验](02_file_compression/image_compression/image_compression/README.md) |
+| 第 5 章 | [FIFO 容量](03_cache_mechanism/cache_capacity_experiments/experiment_report.md)与[优先级策略](03_cache_mechanism/priority_experiments/experiment_report.md) | [包级缓存](03_cache_mechanism/README.md) |
+| 第 6 章 | [八组系统消融](04_ablation_experiments/reports/system_ablation_final_rto_fixed_five_seeds_report.md)与[五种子结果](04_ablation_experiments/results/final_five_seeds/) | [系统仿真](04_ablation_experiments/system_20260928/README.md) |
 
-- `data/`：原始文本、海流日志、视频及图片输入。
-- `shared/`：链路参数生成代码；`third_party/`：最终修复版 QUIC 源码及许可证。
-- `manuscript_and_reference_materials/`：项目需求 PDF、case study 参考材料与指标说明。论文 LaTeX 源文件和编译结果已清理。
-- `raw_experiments/`：原 cache_exam、system-ablation-*、outputs、实验数据、实验报告和 XGBoost 交接目录，保留原始运行与来源文件，避免丢失历史依据。
-- `historical_versions/`：早期五组系统实验、系数近似联合实验、早期文件缓存模型和旧整理记录，均不与最终实现混用。
-- `CHECKS.md`：本次实际验证范围。
+## 七算法文本实验
 
-## 环境和运行
+在仓库根目录运行。数据集包括三份气象及波浪表和三份海流日志。Docker 和本机复测共用一套整文件实现，比较 LZ4、ZSTD-3、Gzip、Gorilla、Chimp、Parquet+ZSTD 和 Parquet+Snappy。每份文件独立测五次，D4 三份日志等权汇总。4096 B 用于统计压缩后的传输分片数量。
 
-各子实验的 Bash 入口集中在 [`scripts/`](scripts/README.md)。例如，缓存容量扫描用 `scripts/cache-capacity.sh`，七种缓存策略的包级对照用 `scripts/cache-priority.sh`。
-
-在仓库根目录创建 Python 环境。
-
-```sh
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
+```bash
+docker build -t ocean-weak-cpu:local -f scripts/weak-cpu.Dockerfile 02_file_compression/weak_cpu_docker/code
+bash scripts/text-compression.sh --profile 4C-0.8V
 ```
 
-已有 joblib 模型优先采用 `04_ablation_experiments/xgboost_features/requirements.txt` 和模型 metadata 记录的依赖版本。视频需要支持相应编码器的 FFmpeg。第一阶段 ns-3 TCP 与独立 ns-3.32 QUIC 工程分别通过 `NS3_ROOT` / `NS3_QUIC_ROOT` 指定。包级缓存、系统消融和 case study 使用 ns-3.42：
+结果保存在 `runs/text-seven-codecs.*/`。先看 `docker_codec_comparison.csv` 中的 84 组结果，再看 `best_algorithm_by_mean.csv` 中的 12 项选型。表 4-3 使用本机复测数据，表 4-7 使用 x86 主机的容器实验。
 
-```sh
-export OCEAN_NS3_ROOT="$PWD/raw_experiments/cache_exam/ns3-simulation-main/.tooling/ns-allinone-3.42/ns-3.42"
-export OCEAN_DATA_DIR="$PWD/data"
-export OCEAN_IMAGE_DIR="$PWD/data/images"
+## 直接核验归档
+
+只需 Python 3.12 和 Bash 即可执行下列命令。它们从保存的协议记录生成训练数据，重新汇总文本测量，并核对系统消融的 40 组轨迹。两个 `cmp` 命令相同时无输出。
+
+```bash
+mkdir -p runs
+out=$(mktemp -d "$PWD/runs/check.XXXXXXXX")
+bash scripts/protocol-training-data.sh --output-dir "$out/protocol"
+cmp "$out/protocol/jittered-training-samples-12000.csv" \
+    04_ablation_experiments/xgboost_features/data/jittered-training-samples-12000.csv
+
+src=02_file_compression/text_compression/results
+bash scripts/text-compression.sh --measurements "$src/compression_measurements.csv" --output-dir "$out/text"
+cmp "$out/text/best_algorithm_by_mean.csv" "$src/best_algorithm_by_mean.csv"
+
+bash scripts/system-ablation-five-seeds.sh --verify-only
 ```
 
-最终系统需将本包 `third_party/quic` 的源码用于对应 ns-3.42 构建，不能把旧公共 QUIC 二进制当作最终修复版。可用 `OCEAN_CACHE_BINARY` / `OCEAN_SYSTEM_BINARY` 显式指定正确构建的程序。正式系统参数、数据保真范围和运行命令见各阶段 README。本次整理不重新训练模型或重跑研究实验。
+## 已保存的测量
+
+文本目录中的 `docker_codec_comparison.csv` 是七算法程序在 macOS ARM 上的复测汇总，可从原始测量重算表 4-3 和图 3、图 4。表 4-7 的 x86 Docker 各档，以及普通和受限视频的完整逐次测量 CSV 未在原项目中找到。这些实验保留了报告中的汇总数据和复跑代码。
+
+## 数据和依赖
+
+- [数据说明](data/README.md)区分图片实验的八张 PNG 和系统消融的九张 PNG。视频原件单独提供。重新检出后，请先按说明校验视频并恢复媒体载荷。
+- [模型目录](04_ablation_experiments/xgboost_features/README.md)提供表 3-7 的精调模型和第 6 章使用的输入。训练、图片复测及载荷重建的依赖版本各有差异，请使用各模块说明中的独立环境。
+- `shared/` 提供系统链路和图片编码函数，`third_party/quic/` 提供系统仿真所需的 QUIC 源码。协议评测与系统消融使用各自的 ns-3 工程。

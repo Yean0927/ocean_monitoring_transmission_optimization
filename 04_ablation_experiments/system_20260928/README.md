@@ -1,6 +1,6 @@
-# 系统消融：最终修复版五种子实验
+# 第 6 章 · 八组系统消融复现
 
-更新日期：2026-10-26。本目录提供最终 RTO/发送容量修复版的实际实验代码、已测量的 prepared 输入，以及原运行对应的可执行文件和独立 QUIC 库。最终结果为种子 31–35、8 组 × 5 次，共 40 次；早期 repeated-five-seeds-20261015 的不稳定矩阵属于历史结果。
+本目录提供最终 RTO 与发送容量修复版的源代码、实测输入、运行程序和独立 QUIC 库。五个种子（31–35）各运行八种配置，共 40 次。
 
 ## 实验设置
 
@@ -28,8 +28,8 @@
 ## 文件与结果
 
 - system-ablation.cc：与最终运行 provenance 的源码 SHA256 一致。
-- prepare.py：真实文件压缩、源事件与模型预测准备；引用本包第二阶段压缩内核和 xgboost_features/model。
-- prepared/：最终 40 次运行共用输入。只把 files.json/files.tsv 的载荷路径改为相对 assets/，模型路径指向本包；事件、载荷内容、处理耗时和模型预测未改变。run_experiment.py 以 prepared 为子进程工作目录。
+- `prepare.py` 生成载荷、源事件和预测，依赖第 3 章的 `xgboost_features/model/`、第 4 章的 `text_codecs.py` 与视频转码函数、`shared/image_codecs/` 和 `shared/link_profile.py`。本章单独需要的 D1/D3 列类型转换、D4 观测值提取及校验函数收在 `system_text_codecs.py`。
+- prepared/：最终 40 次运行共用输入。files.json 和 files.tsv 中的载荷路径相对于 prepared/。保留清单引用的 3,045 组载荷。运行记录中的绝对路径仅用于追溯来源，重新准备输入时读取仓库中的精调模型。run_experiment.py 以 prepared 为子进程工作目录。
 - runtime/：从最终修复构建留档中原样复制的 macOS arm64 程序和独立 QUIC 库；不重新链接。源码、QUIC 库和最终补丁与历史 provenance 匹配，但当前留档程序哈希与历史记录不一致，原因尚未确认；双值与检查结论见 package-provenance.json。运行入口通过 DYLD_LIBRARY_PATH 优先加载 runtime/lib，并从 OCEAN_NS3_ROOT/build/lib 加载其余 ns-3 依赖。
 - run_experiment.py：执行单个种子的八组，支持 --seed、--variants、--binary、--quic-lib-dir、--skip-summary。
 - run_five_seeds.py：运行五种子、校验已有轨迹、重新汇总总体及分类型结果。
@@ -38,39 +38,46 @@
 
 ## 复现命令
 
-在 ocean 根目录执行。校验已归档的 40 次运行，不重新仿真：
+在仓库根目录执行以下命令，用 Python 标准库校验 40 次归档运行。这个步骤只读轨迹和准备清单，无需视频或 ns-3。
 
 ```sh
-python3 04_ablation_experiments/system_20260928/run_five_seeds.py --verify-only
+bash scripts/system-ablation-five-seeds.sh --verify-only
 ```
 
-使用保存的精确输入重新运行全部种子；输出目录必须为空，以防覆盖已有实验：
+## 恢复载荷及重放
+
+实测压缩载荷都在 `prepared/assets/` 中。文本原始载荷随仓库保存，视频与图片的原始载荷从原文件恢复。将 9 段原片放在 `data/video_samples/`，PNG 放在 `data/images/`。也可用 `--data-dir` 指定包含这两类文件的目录，或用 `--image-dir` 单独指定 PNG 目录。
 
 ```sh
-export OCEAN_NS3_ROOT="$PWD/raw_experiments/cache_exam/ns3-simulation-main/.tooling/ns-allinone-3.42/ns-3.42"
-python3 04_ablation_experiments/system_20260928/run_five_seeds.py --output runs/系统消融五种子_新运行 --workers 2
+python3 04_ablation_experiments/system_20260928/restore_media.py
+```
+
+该脚本按 [codec-measurements.json](prepared/codec-measurements.json) 的文件名和 SHA-256 恢复九段视频和一张中位大小图片。已存在的载荷只校验，不覆盖。缺少原片时仍可核查归档统计。
+
+将下方路径替换为外部 ns-3.42 工程，使用空的输出目录重放全部种子。
+
+```sh
+export OCEAN_NS3_ROOT=/path/to/ns-3.42
+bash scripts/system-ablation-five-seeds.sh --output runs/system-replay --workers 2
 ```
 
 完成后自动生成每种子报告、五种子总体均值/样本标准差和三类数据送达率。文本先合并 D1–D4 的成功字节与生成字节再相除。
 
-单种子与仅汇总：
+重新汇总上一步的结果时运行 `bash scripts/system-ablation-five-seeds.sh --aggregate-only --results runs/system-replay`。该命令会写入汇总文件，请先指定结果副本或新的运行目录。
+
+## 重新测量处理时间
+
+若要从原始材料重新生成输入，还需安装 [Python 依赖](requirements.txt)，并配置支持 H.264 和 H.265 的 FFmpeg 及运行 XGBoost 所需的 OpenMP。可通过 `--ffmpeg` 或环境变量 `FFMPEG` 指定程序。使用新目录，避免混入归档统计。归档 Parquet 文件由 PyArrow 25.0.1 写入。版本字符串也会写进文件，其他版本生成的文件即使字段和大小相同，哈希也可能不同。
 
 ```sh
-python3 04_ablation_experiments/system_20260928/run_experiment.py --seed 31 --output runs/系统消融单种子/seed-31
-python3 04_ablation_experiments/system_20260928/run_five_seeds.py --aggregate-only --results runs/系统消融五种子_新运行
+bash scripts/system-ablation-prepare.sh --duration 3600 --drain 0 --cache-bytes 50000000 --text-waits 120,300,1,1800 --image-period 5 --image-quality 75 --video-bytes-per-second 208481 --output runs/系统消融新输入
+bash scripts/system-ablation-five-seeds.sh --prepared runs/系统消融新输入 --output runs/系统消融新输入五种子 --workers 2
 ```
 
-重新测量压缩耗时、生成全新负载时，使用新 prepared 目录并安装 requirements.txt 及支持相应编码器的 FFmpeg；新的实测处理耗时可能不同，不能混入已保存的五种子统计：
-
-```sh
-python3 04_ablation_experiments/system_20260928/prepare.py --duration 3600 --drain 0 --cache-bytes 50000000 --text-waits 120,300,1,1800 --image-period 5 --image-quality 75 --video-bytes-per-second 208481 --output runs/系统消融新输入
-python3 04_ablation_experiments/system_20260928/run_five_seeds.py --prepared runs/系统消融新输入 --output runs/系统消融新输入五种子 --workers 2
-```
-
-跨平台需在 ns-3.42 中使用本包 third_party/quic 重新编译模块及本目录 C++，并用 --binary 指定对应程序。随附 runtime 只适用于当前 macOS arm64 工具链，仍依赖其余 ns-3 动态库；不是跨平台独立安装包。旧 quic-ns3.42.patch 与最终 candidate-rto-capacity.patch 均保留作来源记录，不应再次应用到已修复源码。
+跨平台需在 ns-3.42 中使用本包 third_party/quic 重新编译模块及本目录 C++，并用 `--binary` 和 `--quic-lib-dir` 指定对应程序与库目录。随附 runtime 只适用于当前 macOS arm64 工具链，仍依赖其余 ns-3 动态库；不是跨平台独立安装包。旧 quic-ns3.42.patch 与最终 candidate-rto-capacity.patch 均保留作来源记录，不应再次应用到已修复源码。
 
 ## 指标口径与边界
 
 G 为源端实际生成原始字节；D 为 H 前完成完整文件接收、校验和解压缩的原始等价字节；L 为应用层拒收/淘汰字节；P = G − D − L。三项比例均除以 G；物理包丢失但仍可重传的数据不直接计入 L。受限平均送达时间按原始字节加权，成功项为完成时间减首字节生成时间，未送达项为 H 减首字节生成时间。各种子先独立计算，再取算术均值和样本标准差。
 
-D1/D3 Parquet 和 D4 Chimp 沿用字段/观测语义口径，图像/视频为有损压缩；不声称所有原始文本均能字节级恢复。FULL 本次模型选择始终为 QUIC BBR，结果不能单独证明在线协议切换的收益。
+本章按实测清单重放 D1/D3 的 Parquet+ZSTD、D2 的 gzip 和 D4 的 Chimp。Parquet 保留规范化字段，Chimp 保留 ADCP 数值观测，没有有效观测时回退 gzip。图像和视频采用有损压缩。第 4 章七算法的 Docker 耗时不用于替换系统实测值。FULL 本次模型选择始终为 QUIC BBR，结果不能单独证明在线协议切换的收益。

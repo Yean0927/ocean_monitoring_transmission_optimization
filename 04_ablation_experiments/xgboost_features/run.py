@@ -1,4 +1,4 @@
-"""Load the exported selector or retrain controlled feature ablations."""
+"""Verify or refit the tuned XGBoost selector for Table 3-7."""
 
 import argparse
 import hashlib
@@ -13,7 +13,7 @@ import sklearn
 import xgboost
 from sklearn.compose import ColumnTransformer
 from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
-from sklearn.model_selection import GroupShuffleSplit, train_test_split
+from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from xgboost import XGBClassifier
@@ -40,27 +40,6 @@ PARAMS = dict(
     colsample_bytree=0.85, objective="multi:softprob", eval_metric="mlogloss",
     random_state=42, n_jobs=4,
 )
-PACKET = {c for c in NUMERIC if c.startswith("packet_size_")}
-INTERVAL = {c for c in NUMERIC if c.startswith("interval_")}
-CONTEXT = {
-    "phase_progress", "loss_trend", "capacity_trend", "rtt_trend",
-    "prev_rtt_ms", "prev_capacity_mbps", "prev_packet_loss_rate",
-    "prev_best_protocol", "source_scenario", "state_name",
-}
-VARIANTS = {
-    "full": set(),
-    "no_packet_size": PACKET | {"offered_load_mbps"},
-    "no_send_interval": INTERVAL | {"offered_load_mbps", "interval_mode"},
-    "no_traffic": PACKET | INTERVAL | {
-        "offered_load_mbps", "file_size_mb", "effective_file_size_mb",
-        "compression_ratio", "interval_mode", "traffic_mode", "data_type",
-    },
-    "no_context": CONTEXT,
-    "link_only": set(NUMERIC + CATEGORICAL) - {
-        "rtt_ms", "capacity_mbps", "packet_loss_rate",
-    },
-}
-
 
 def write_json(path, value):
     path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
@@ -86,24 +65,11 @@ def dataset():
     return normalize(df[df.best_protocol.isin(CLASSES)]).reset_index(drop=True)
 
 
-def split_data(df, mode):
-    idx = np.arange(len(df))
-    if mode == "legacy-row":
-        return train_test_split(idx, test_size=0.25, random_state=42,
-                                stratify=df.best_protocol)
-    if df.anchor_id.isna().any():
-        raise ValueError("Missing anchor_id; grouped split would be invalid")
-    return next(GroupShuffleSplit(n_splits=1, test_size=0.25, random_state=42)
-                .split(df, groups=df.anchor_id))
-
-
-def fit(train, variant):
-    removed = VARIANTS[variant]
-    nums = [c for c in NUMERIC if c not in removed]
-    cats = [c for c in CATEGORICAL if c not in removed]
-    transforms = [("num", StandardScaler(), nums)]
-    if cats:
-        transforms.append(("cat", OneHotEncoder(handle_unknown="ignore"), cats))
+def fit(train):
+    transforms = [
+        ("num", StandardScaler(), NUMERIC),
+        ("cat", OneHotEncoder(handle_unknown="ignore"), CATEGORICAL),
+    ]
     model = Pipeline([
         ("preprocess", ColumnTransformer(transforms)),
         ("model", XGBClassifier(**PARAMS)),
@@ -111,8 +77,9 @@ def fit(train, variant):
     labels = train.best_protocol.map({c: i for i, c in enumerate(CLASSES)})
     if set(labels.unique()) != {0, 1, 2}:
         raise ValueError("Training partition must contain all three classes")
-    model.fit(train[nums + cats], labels)
-    return model, nums + cats
+    features = NUMERIC + CATEGORICAL
+    model.fit(train[features], labels)
+    return model, features
 
 
 def metrics(test, probabilities):
@@ -144,12 +111,14 @@ def record_split(df, train_idx, test_idx, out):
 
 
 def export_model(args):
-    out = ROOT / "model"
-    out.mkdir(exist_ok=True)
+    out = args.output_dir
+    out.mkdir(parents=True, exist_ok=True)
     df = dataset()
-    train_idx, test_idx = split_data(df, "legacy-row")
+    train_idx, test_idx = train_test_split(
+        np.arange(len(df)), test_size=0.25, random_state=42, stratify=df.best_protocol
+    )
     train, test = df.iloc[train_idx], df.iloc[test_idx]
-    model, features = fit(train, "full")
+    model, features = fit(train)
     probs = model.predict_proba(test[features])
     result = metrics(test, probs)
     model.named_steps["model"].save_model(out / "xgboost.json")
@@ -172,7 +141,6 @@ def export_model(args):
                       xgboost=xgboost.__version__, joblib=joblib.__version__),
     )
     write_json(out / "metadata.json", metadata)
-    test[features].head(8).to_csv(ROOT / "example-input.csv", index=False)
     print(json.dumps(metadata, indent=2))
 
 
@@ -201,59 +169,13 @@ def verify(args):
     print(json.dumps(result, indent=2))
 
 
-def predict(args):
-    raw = pd.read_csv(args.input)
-    missing = set(NUMERIC + CATEGORICAL) - set(raw.columns)
-    if missing:
-        raise ValueError(f"Missing input features: {sorted(missing)}")
-    pre, model = load_export()
-    prob = model.predict_proba(pre.transform(normalize(raw)[NUMERIC + CATEGORICAL]))
-    result = pd.DataFrame(prob, columns=[f"prob_{c}" for c in CLASSES])
-    result["predicted_protocol"] = np.asarray(CLASSES)[prob.argmax(axis=1)]
-    result.to_csv(args.output, index=False)
-    print(result.to_string(index=False))
-
-
-def ablate(args):
-    out = args.output_dir or ROOT / "results" / args.split
-    out.mkdir(parents=True, exist_ok=True)
-    df = dataset()
-    tr, te = split_data(df, args.split)
-    overlap = record_split(df, tr, te, out)
-    if args.split == "anchor":
-        assert overlap == 0
-    results = []
-    for variant in args.variants:
-        model, features = fit(df.iloc[tr], variant)
-        row = dict(variant=variant, feature_count=len(features), split=args.split,
-                   train_rows=len(tr), test_rows=len(te), overlapping_anchors=overlap,
-                   **metrics(df.iloc[te], model.predict_proba(df.iloc[te][features])))
-        results.append(row)
-        print(json.dumps(row), flush=True)
-        model.named_steps["model"].save_model(out / f"{variant}.json")
-        write_json(out / f"{variant}-features.json", features)
-        joblib.dump(model, out / f"{variant}-pipeline.joblib")
-    pd.DataFrame(results).to_csv(out / "ablation-metrics.csv", index=False)
-    write_json(out / "run-config.json", dict(
-        params=PARAMS, variants=args.variants, split=args.split,
-        dataset_sha256=hashlib.sha256(DATA.read_bytes()).hexdigest(),
-    ))
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("export").set_defaults(func=export_model)
+    export = sub.add_parser("export")
+    export.add_argument("--output-dir", type=Path, default=ROOT.parents[1] / "runs" / "protocol-xgboost")
+    export.set_defaults(func=export_model)
     sub.add_parser("verify").set_defaults(func=verify)
-    p = sub.add_parser("predict")
-    p.add_argument("--input", type=Path, default=ROOT / "example-input.csv")
-    p.add_argument("--output", type=Path, default=ROOT / "predictions.csv")
-    p.set_defaults(func=predict)
-    p = sub.add_parser("ablate")
-    p.add_argument("--split", choices=["anchor", "legacy-row"], default="anchor")
-    p.add_argument("--variants", nargs="+", choices=list(VARIANTS), default=list(VARIANTS))
-    p.add_argument("--output-dir", type=Path, help="Write new ablation results to this directory.")
-    p.set_defaults(func=ablate)
     args = parser.parse_args()
     args.func(args)
 
