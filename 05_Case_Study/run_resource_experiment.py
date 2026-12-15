@@ -28,7 +28,7 @@ import psutil
 
 HERE = Path(__file__).resolve().parent
 ROOT = OCEAN_ROOT
-OUT = HERE / 'resource-experiment'
+OUT = Path(os.environ.get('OCEAN_CASE_RUN_DIR', HERE/'resource-experiment')).expanduser().resolve()
 BIN = OUT / 'resource-simulator'
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 PROFILES = {'cpu1': (1.0, 1), 'cpu4': (4.0, 4), 'shared1': (0.5, 1)}
@@ -185,10 +185,14 @@ def network_trial(codec, cfg):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--repeats', type=int, default=5)
+    parser.add_argument('--prepared', type=Path, default=ROOT/'04_ablation_experiments/system_20260928/prepared',
+                        help='System-ablation input directory containing files.json and the sample payloads.')
     parser.add_argument('--calibration-only', action='store_true')
     parser.add_argument('--codec-only', action='store_true')
     args = parser.parse_args()
-    OUT.mkdir(exist_ok=True)
+    if args.repeats < 1:
+        parser.error('--repeats must be positive')
+    OUT.mkdir(parents=True, exist_ok=True)
     calibration = {}
     for profile in PROFILES:
         m = controlled_worker('calibration','burn', HERE/'case_measurements.json', OUT/'unused',
@@ -204,10 +208,11 @@ def main():
         return
     case = json.loads((HERE/'case_measurements.json').read_text())
     assets = {}
-    definitions = json.loads((ROOT/'04_ablation_experiments/system_20260928/prepared/files.json').read_text())
+    prepared = args.prepared.expanduser().resolve()
+    definitions = json.loads((prepared/'files.json').read_text())
     for m in case['samples']:
         f = next(f for f in definitions if m['source_sha256'] in f['raw_path'])
-        assets[m['stream']] = Path(f['raw_path'])
+        assets[m['stream']] = prepared / f['raw_path']
         assert hashlib.sha256(assets[m['stream']].read_bytes()).hexdigest() == m['source_sha256']
     cfgs = []
     for quality, rtt in [('Poor',194.38),('Medium',153.61),('Good',85.04)]:
@@ -256,9 +261,10 @@ def main():
     for cfg in cfgs:
         for stream in assets:
             group = [r for r in trials if r['resource']==cfg['resource'] and r['quality']==cfg['quality'] and r['stream']==stream]
+            jct_seconds = [r['jct_s'] for r in group]
             summary.append(dict(stream=stream, **cfg, n=len(group),
-                mean_jct_s=statistics.mean(r['jct_s'] for r in group),
-                sd_jct_s=statistics.stdev(r['jct_s'] for r in group),
+                mean_jct_s=statistics.mean(jct_seconds),
+                sd_jct_s=statistics.stdev(jct_seconds) if len(jct_seconds) > 1 else None,
                 mean_compression_s=statistics.mean(r['compression_s'] for r in group),
                 mean_decompression_s=statistics.mean(r['decompression_s'] for r in group),
                 mean_transport_s=statistics.mean(r['transport_s'] for r in group),

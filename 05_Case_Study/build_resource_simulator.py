@@ -17,8 +17,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = OCEAN_ROOT
 NS = OCEAN_NS3
-OUT = HERE/'resource-experiment'
-OUT.mkdir(exist_ok=True)
+OUT = Path(os.environ.get('OCEAN_CASE_RUN_DIR', HERE/'resource-experiment')).expanduser().resolve()
+OUT.mkdir(parents=True, exist_ok=True)
 original = ROOT/'04_ablation_experiments/system_20260928/system-ablation.cc'
 source = OUT/'resource-simulator.cc'
 old = 'TimeValue(MilliSeconds(l.rtt/2))'

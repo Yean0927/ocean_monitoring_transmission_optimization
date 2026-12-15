@@ -1,10 +1,12 @@
 """Build the Chinese case study from completed resource sensitivity trials."""
 import json
+import os
 import statistics
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-EXP = HERE/'resource-experiment'
+EXP = Path(os.environ.get('OCEAN_CASE_RUN_DIR', HERE/'resource-experiment')).expanduser().resolve()
+REPORT_DIR = EXP if 'OCEAN_CASE_RUN_DIR' in os.environ else HERE
 summary = json.loads((EXP/'summary.json').read_text())
 trials = json.loads((EXP/'trials.json').read_text())
 calibration = json.loads((EXP/'cpu-calibration.json').read_text())
@@ -157,6 +159,6 @@ D2 的压缩和解压缩分别循环 10000 与 40000 次，图像分别循环 50
 
 正文保留资源配置、基准开销、三类对象的资源响应及联合优化动机。每次运行的 CPU 控制和哈希日志保留在原始测量目录，全部 27 个点与重复设计保留于本说明及 source data。沿用用户提供参考案例的资源对照形式，不复用其网站结果，不强行将三类数据与三类资源一一对应。
 '''
-(HERE/'case_study.md').write_text(main, encoding='utf-8')
-(HERE/'evidence_notes.md').write_text(notes, encoding='utf-8')
+(REPORT_DIR/'case_study.md').write_text(main, encoding='utf-8')
+(REPORT_DIR/'evidence_notes.md').write_text(notes, encoding='utf-8')
 print('Updated case_study.md and evidence_notes.md from 135 completed trials')

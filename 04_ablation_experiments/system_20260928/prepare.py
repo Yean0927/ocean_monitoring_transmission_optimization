@@ -25,7 +25,7 @@ from xgboost import XGBClassifier
 
 HERE = Path(__file__).resolve().parent
 ROOT = OCEAN_ROOT
-CODECS = ROOT/'02_file_compression/text_compression/code'
+CODECS = ROOT/'historical_versions/02_file_compression/text_compression/code'
 sys.path.insert(0, str(CODECS))
 import run_edge_compression_experiment as edge
 import run_parquet_optimization_experiment as columnar

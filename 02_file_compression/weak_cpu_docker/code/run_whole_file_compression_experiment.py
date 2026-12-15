@@ -13,7 +13,7 @@ OCEAN_NS3 = Path(os.environ.get('OCEAN_NS3_ROOT', str(OCEAN_ROOT / 'raw_experime
 #
 # Run whole-file compression experiments for ocean observation data.
 #
-# This is experiment B: compression context is the whole dataset/file, while
+# This is experiment B: compression context is each source file, while
 # packet_size is only used to report transfer fragmentation after compression.
 
 import argparse
@@ -23,6 +23,7 @@ import io
 import math
 import sys
 import time
+from collections import defaultdict
 from pathlib import Path
 
 
@@ -33,7 +34,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from run_edge_compression_experiment import (  # noqa: E402
-    ALGORITHMS,
+    ALGORITHMS as PACKET_ALGORITHMS,
     DEFAULT_BANDWIDTHS_MBPS,
     DEFAULT_PACKET_SIZES,
     NATIVE_CODEC_BIN,
@@ -57,6 +58,9 @@ from run_edge_compression_experiment import (  # noqa: E402
 )
 
 
+ALGORITHMS = [*PACKET_ALGORITHMS, "lz4", "zstd_3"]
+
+
 def whole_file_packet(dataset):
     return Packet(packet_id=0, records=dataset.records)
 
@@ -69,14 +73,14 @@ def original_bytes(dataset):
     return b"".join(record.raw for record in dataset.records)
 
 
-def base_result(original_size, compressed, compression_time, decompression_time, integrity_ok, scope):
+def base_result(original_size, compressed_size, compression_time, decompression_time, integrity_ok, scope):
     original_mb = original_size / (1024 * 1024)
     return {
         "status": "ok",
         "skip_reason": "",
         "original_size_bytes": original_size,
-        "compressed_size_bytes": len(compressed),
-        "compression_ratio": len(compressed) / original_size if original_size else "",
+        "compressed_size_bytes": compressed_size,
+        "compression_ratio": compressed_size / original_size if original_size else "",
         "compression_time_ms": compression_time * 1000.0,
         "decompression_time_ms": decompression_time * 1000.0,
         "compression_throughput_MBps": original_mb / compression_time if compression_time else "",
@@ -87,21 +91,25 @@ def base_result(original_size, compressed, compression_time, decompression_time,
     }
 
 
-def benchmark_whole_gzip(dataset):
+def benchmark_whole_bytes(dataset, compress, decompress):
     expected = original_bytes(dataset)
     start = time.perf_counter()
-    compressed = gzip_compress(expected)
+    compressed = compress(expected)
     after_compress = time.perf_counter()
-    restored = gzip.decompress(compressed)
+    restored = decompress(compressed)
     after_decompress = time.perf_counter()
     return base_result(
         len(expected),
-        compressed,
+        len(compressed),
         after_compress - start,
         after_decompress - after_compress,
         restored == expected,
         "byte_exact_whole_file",
     )
+
+
+def benchmark_whole_gzip(dataset):
+    return benchmark_whole_bytes(dataset, gzip_compress, gzip.decompress)
 
 
 def benchmark_whole_numeric_python(dataset, codec):
@@ -115,7 +123,7 @@ def benchmark_whole_numeric_python(dataset, codec):
     after_decompress = time.perf_counter()
     return base_result(
         original_size,
-        compressed,
+        len(compressed),
         after_compress - start,
         after_decompress - after_compress,
         values_equal(expected, restored),
@@ -153,7 +161,7 @@ def benchmark_whole_parquet(dataset, compression):
     expected_rows = expected if expected else [{"__empty_file": True}]
     return base_result(
         original_size,
-        compressed,
+        len(compressed),
         after_compress - start,
         after_decompress - after_compress,
         restored == expected_rows,
@@ -164,6 +172,16 @@ def benchmark_whole_parquet(dataset, compression):
 def benchmark_whole_file(dataset, algorithm, numeric_codec_backend, native_codec_bin):
     if algorithm == "gzip":
         return benchmark_whole_gzip(dataset)
+    if algorithm == "lz4":
+        from lz4 import frame
+
+        return benchmark_whole_bytes(dataset, frame.compress, frame.decompress)
+    if algorithm == "zstd_3":
+        import zstandard
+
+        compressor = zstandard.ZstdCompressor(level=3)
+        decompressor = zstandard.ZstdDecompressor()
+        return benchmark_whole_bytes(dataset, compressor.compress, decompressor.decompress)
     if algorithm == "gorilla":
         return benchmark_whole_numeric(dataset, "gorilla", numeric_codec_backend, native_codec_bin)
     if algorithm == "chimp":
@@ -182,17 +200,21 @@ def benchmark_whole_file(dataset, algorithm, numeric_codec_backend, native_codec
 
 
 def skipped_result(dataset, reason):
+    return unavailable_result(dataset.raw_size_bytes, reason, status="skipped", integrity="skipped")
+
+
+def unavailable_result(original_size, reason, *, status, integrity):
     return {
-        "status": "skipped",
+        "status": status,
         "skip_reason": reason,
-        "original_size_bytes": dataset.raw_size_bytes,
+        "original_size_bytes": original_size,
         "compressed_size_bytes": "",
         "compression_ratio": "",
         "compression_time_ms": "",
         "decompression_time_ms": "",
         "compression_throughput_MBps": "",
         "decompression_throughput_MBps": "",
-        "integrity": "skipped",
+        "integrity": integrity,
         "integrity_scope": "",
         "valid_packets": "",
     }
@@ -217,21 +239,77 @@ def add_transfer_packet_fields(row, packet_size):
     return output
 
 
-def whole_file_summary(dataset, packet_size):
-    original_size = dataset.raw_size_bytes
+def whole_file_summary(files, packet_size):
+    original_size = sum(file.raw_size_bytes for file in files)
     return {
-        "dataset": dataset.dataset_id,
-        "source_files": ";".join(dataset.source_files),
-        "encoding": dataset.encoding,
-        "kind": dataset.kind,
+        "dataset": files[0].dataset_id,
+        "source_files": ";".join(file.source_files[0] for file in files),
+        "encoding": ",".join(sorted({file.encoding for file in files})),
+        "kind": files[0].kind,
         "compression_scope": "whole_file",
         "original_size_bytes": original_size,
         "original_size_MB": original_size / (1024 * 1024),
-        "record_count": len(dataset.records),
+        "record_count": sum(len(file.records) for file in files),
         "packet_size": packet_size,
         "packet_size_role": "transfer_fragment_size_after_whole_file_compression",
-        "original_transfer_packet_count": ceil_div(original_size, packet_size),
-        "compression_unit_count": 1,
+        "original_transfer_packet_count": sum(ceil_div(file.raw_size_bytes, packet_size) for file in files),
+        "compression_unit_count": len(files),
+    }
+
+
+def aggregate_file_measurements(rows):
+    if len(rows) == 1:
+        return rows[0]
+
+    original_size = sum(row["original_size_bytes"] for row in rows)
+    failures = [row for row in rows if row["integrity"] != "pass"]
+    missing = [row for row in rows if row["status"] != "ok"]
+    if missing:
+        processing_error = any(row["integrity"] == "fail" for row in failures)
+        result = unavailable_result(
+            original_size, "",
+            status="error" if processing_error else "skipped",
+            integrity="fail" if processing_error else "skipped",
+        )
+    else:
+        result = base_result(
+            original_size,
+            sum(row["compressed_size_bytes"] for row in rows),
+            sum(row["compression_time_ms"] for row in rows) / 1000.0,
+            sum(row["decompression_time_ms"] for row in rows) / 1000.0,
+            not failures,
+            rows[0]["integrity_scope"],
+        )
+    return {
+        **rows[0],
+        **result,
+        "source_files": ";".join(row["source_files"] for row in rows),
+        "skip_reason": "; ".join(f"{row['source_files']}: {row['skip_reason'] or row['integrity']}" for row in failures),
+        "packet_count": len(rows),
+        "compression_unit_count": len(rows),
+        "original_transfer_packet_count": sum(row["original_transfer_packet_count"] for row in rows),
+        "compressed_transfer_packet_count": (
+            "" if missing else sum(row["compressed_transfer_packet_count"] for row in rows)
+        ),
+        "valid_packets": len(rows) - len(failures),
+    }
+
+
+def measure_source_file(dataset, algorithm, repeat, args):
+    try:
+        result = benchmark_whole_file(dataset, algorithm, args.numeric_codec_backend, args.native_codec_bin)
+    except Exception as exc:
+        result = unavailable_result(dataset.raw_size_bytes, repr(exc), status="error", integrity="fail")
+    return {
+        "dataset": dataset.dataset_id,
+        "source_files": dataset.source_files[0],
+        "kind": dataset.kind,
+        "algorithm": algorithm,
+        "input_object": algorithm_input_object(algorithm),
+        "preprocessing_scope": algorithm_preprocessing_scope(algorithm),
+        "cpu_limit": args.cpu_limit_label,
+        "repeat": repeat,
+        **result,
     }
 
 
@@ -264,7 +342,11 @@ def main():
         help="Directory for CSV outputs.",
     )
     parser.add_argument("--datasets", default="", help="Comma-separated dataset ids to run. Empty means all discovered.")
-    parser.add_argument("--algorithms", default=",".join(ALGORITHMS), help="Comma-separated algorithms.")
+    parser.add_argument(
+        "--algorithms",
+        default=",".join(ALGORITHMS),
+        help="Comma-separated algorithms (default: %(default)s).",
+    )
     parser.add_argument("--packet-sizes", default=",".join(str(item) for item in DEFAULT_PACKET_SIZES), help="Transfer packet sizes in bytes.")
     parser.add_argument("--bandwidths-mbps", default=",".join(str(item) for item in DEFAULT_BANDWIDTHS_MBPS), help="Bandwidths in Mbps.")
     parser.add_argument("--cpu-limit-label", default="100", help="Label for externally enforced CPU limit.")
@@ -295,9 +377,10 @@ def main():
     if not input_dir.exists():
         raise FileNotFoundError(f"Input directory not found: {input_dir}")
 
-    datasets = discover_datasets(input_dir)
-    if selected_datasets:
-        datasets = [dataset for dataset in datasets if dataset.dataset_id in selected_datasets]
+    datasets = defaultdict(list)
+    for file in discover_datasets(input_dir, separate_log_files=True):
+        if not selected_datasets or file.dataset_id in selected_datasets:
+            datasets[file.dataset_id].append(file)
     if not datasets:
         raise RuntimeError(f"No datasets found in {input_dir}")
 
@@ -348,53 +431,27 @@ def main():
 
     summary_rows = []
     measurement_rows = []
-    for dataset in datasets:
-        print(f"Dataset {dataset.dataset_id}: {len(dataset.records)} records, {dataset.raw_size_bytes} bytes")
+    log_file_measurements = []
+    for dataset_id, files in datasets.items():
+        print(f"Dataset {dataset_id}: {len(files)} source file(s)")
         for packet_size in packet_sizes:
-            summary_rows.append(whole_file_summary(dataset, packet_size))
+            summary_rows.append(whole_file_summary(files, packet_size))
         for algorithm in algorithms:
             for repeat in range(1, args.repeats + 1):
                 print(f"  {algorithm} repeat {repeat}/{args.repeats}")
-                try:
-                    result = benchmark_whole_file(
-                        dataset,
-                        algorithm,
-                        numeric_codec_backend=args.numeric_codec_backend,
-                        native_codec_bin=args.native_codec_bin,
-                    )
-                except Exception as exc:
-                    result = {
-                        "status": "error",
-                        "skip_reason": repr(exc),
-                        "original_size_bytes": dataset.raw_size_bytes,
-                        "compressed_size_bytes": "",
-                        "compression_ratio": "",
-                        "compression_time_ms": "",
-                        "decompression_time_ms": "",
-                        "compression_throughput_MBps": "",
-                        "decompression_throughput_MBps": "",
-                        "integrity": "fail",
-                        "integrity_scope": "",
-                        "valid_packets": "",
-                    }
-
-                base_row = {
-                    "dataset": dataset.dataset_id,
-                    "source_files": ";".join(dataset.source_files),
-                    "kind": dataset.kind,
-                    "algorithm": algorithm,
-                    "input_object": algorithm_input_object(algorithm),
-                    "preprocessing_scope": algorithm_preprocessing_scope(algorithm),
-                    "cpu_limit": args.cpu_limit_label,
-                    "repeat": repeat,
-                }
-                base_row.update(result)
+                per_file = [measure_source_file(file, algorithm, repeat, args) for file in files]
                 for packet_size in packet_sizes:
-                    measurement_rows.append(add_transfer_packet_fields(base_row, packet_size))
+                    file_rows = [add_transfer_packet_fields(row, packet_size) for row in per_file]
+                    measurement_rows.append(aggregate_file_measurements(file_rows))
+                    if files[0].kind == "ocean_current_log":
+                        log_file_measurements.extend(file_rows)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     write_csv_rows(output_dir / "packet_summary.csv", normalized_rows(summary_rows), summary_fields)
     write_csv_rows(output_dir / "compression_measurements.csv", normalized_rows(measurement_rows), measurement_fields)
+    write_csv_rows(
+        output_dir / "log_file_compression_measurements.csv", normalized_rows(log_file_measurements), measurement_fields,
+    )
 
     end_to_end_rows = build_end_to_end_rows(measurement_rows, bandwidths)
     end_to_end_fields = measurement_fields + [
@@ -405,6 +462,10 @@ def main():
         "latency_reduction_pct",
     ]
     write_csv_rows(output_dir / "end_to_end_results.csv", normalized_rows(end_to_end_rows), end_to_end_fields)
+    log_file_end_to_end_rows = build_end_to_end_rows(log_file_measurements, bandwidths)
+    write_csv_rows(
+        output_dir / "log_file_end_to_end_results.csv", normalized_rows(log_file_end_to_end_rows), end_to_end_fields,
+    )
 
     best_rows = build_best_rows(end_to_end_rows)
     best_fields = [

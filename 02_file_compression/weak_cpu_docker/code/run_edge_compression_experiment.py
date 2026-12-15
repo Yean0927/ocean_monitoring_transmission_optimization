@@ -515,7 +515,7 @@ def load_single_dataset(dataset_id, kind, path):
     )
 
 
-def discover_datasets(input_dir):
+def discover_datasets(input_dir, *, separate_log_files=False):
     input_dir = Path(input_dir)
     if (input_dir / "text_files").is_dir():
         input_dir = input_dir / "text_files"
@@ -531,7 +531,9 @@ def discover_datasets(input_dir):
         datasets.append(load_single_dataset("D2_weather_utf16", "weather_tsv", weather))
     if wave:
         datasets.append(load_single_dataset("D3_wave_sensor", "wave_sensor_tsv", wave))
-    if logs:
+    if separate_log_files:
+        datasets.extend(load_single_dataset("D4_ocean_current_log", "ocean_current_log", path) for path in logs)
+    elif logs:
         records = []
         source_files = []
         raw_size = 0
@@ -927,7 +929,7 @@ def run_native_numeric_group(dataset, packets, codec, native_codec_bin):
 
 
 def algorithm_input_object(algorithm):
-    if algorithm == "gzip":
+    if algorithm in {"gzip", "lz4", "zstd_3"}:
         return "raw_bytes"
     if algorithm in {"gorilla", "chimp"}:
         return "parsed_time_series"
@@ -939,6 +941,8 @@ def algorithm_input_object(algorithm):
 def algorithm_preprocessing_scope(algorithm):
     if algorithm == "gzip":
         return "none_raw_packet_bytes"
+    if algorithm in {"lz4", "zstd_3"}:
+        return "none_raw_whole_file_bytes"
     if algorithm in {"gorilla", "chimp"}:
         return "parse_timestamp_and_numeric_columns"
     if algorithm.startswith("parquet_"):

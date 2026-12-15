@@ -215,7 +215,7 @@ def predict(args):
 
 
 def ablate(args):
-    out = ROOT / "results" / args.split
+    out = args.output_dir or ROOT / "results" / args.split
     out.mkdir(parents=True, exist_ok=True)
     df = dataset()
     tr, te = split_data(df, args.split)
@@ -252,6 +252,7 @@ def main():
     p = sub.add_parser("ablate")
     p.add_argument("--split", choices=["anchor", "legacy-row"], default="anchor")
     p.add_argument("--variants", nargs="+", choices=list(VARIANTS), default=list(VARIANTS))
+    p.add_argument("--output-dir", type=Path, help="Write new ablation results to this directory.")
     p.set_defaults(func=ablate)
     args = parser.parse_args()
     args.func(args)

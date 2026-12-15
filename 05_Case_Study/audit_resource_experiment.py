@@ -3,6 +3,7 @@ import csv
 import gzip
 import hashlib
 import json
+import os
 import statistics
 import subprocess
 from pathlib import Path
@@ -10,7 +11,7 @@ from pathlib import Path
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
-EXP = HERE/'resource-experiment'
+EXP = Path(os.environ.get('OCEAN_CASE_RUN_DIR', HERE/'resource-experiment')).expanduser().resolve()
 config = json.loads((EXP/'run-config.json').read_text())
 codecs = json.loads((EXP/'codec-measurements.json').read_text())
 trials = json.loads((EXP/'trials.json').read_text())

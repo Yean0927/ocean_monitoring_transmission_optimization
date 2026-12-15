@@ -1,2 +1,4 @@
 pandas
 pyarrow
+lz4>=4.3,<5
+zstandard>=0.22,<1

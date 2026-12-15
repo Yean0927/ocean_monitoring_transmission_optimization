@@ -34,18 +34,16 @@ python -m pip install -r requirements.txt
 
 | 脚本 | 默认运行内容 |
 |---|---|
-| [text-packet-compression.sh](text-packet-compression.sh) | 逐包压缩基准 |
-| [text-whole-file-compression.sh](text-whole-file-compression.sh) | 文本整文件压缩 |
-| [text-parquet-optimization.sh](text-parquet-optimization.sh) | Parquet 配置扫描 |
-| [text-timeseries-optimization.sh](text-timeseries-optimization.sh) | Gorilla、Chimp 时间序列配置扫描 |
-| [text-best-compression.sh](text-best-compression.sh) | 用归档的最优配置重新测量 |
+| [text-compression.sh](text-compression.sh) | 七种整文件算法对比，D4 逐文件测量并等权汇总 |
 | [video-compression.sh](video-compression.sh) | S0–S3 视频基准，每种方案三次 |
 | [image-compression.sh](image-compression.sh) | 八种图片编码配置 |
 | [image-generic-compression.sh](image-generic-compression.sh) | 七种通用和结构化图片压缩方法 |
 | [weak-cpu-text.sh](weak-cpu-text.sh) | 一个 Docker 资源规格下的整文件文本基准 |
 | [weak-cpu-video.sh](weak-cpu-video.sh) | 一个 Docker 资源规格下的 S0–S2 视频基准 |
 
-时间序列配置扫描和最优配置测量中的原生 Gorilla/Chimp 方案需要先构建 Rust 编码器。[文本依赖和 Rust 构建说明](../02_file_compression/text_compression/README.md)
+报告第 4.2 节使用 `bash scripts/text-compression.sh --local --figures` 生成表 4-3 和图 3、图 4 所需结果。[七算法实验说明](../02_file_compression/text_compression/README.md)
+
+逐包基准、五算法整文件基准、配置扫描和最优配置重测的旧脚本仍可通过原 Shell 入口调用，源码及 Rust 构建说明已移至历史归档。[旧版文本实验](../historical_versions/02_file_compression/text_compression/README.md)
 
 视频默认使用 PATH 中的 `ffmpeg`，可通过 `FFMPEG` 或 `--ffmpeg` 指定。完整 S0–S3 需要 FFmpeg 支持 `libx264`、`libx265` 和 `libaom-av1`。图片入口需要随项目交付的图片实验包（含 `code/`、`screenshots/`、`requirements.txt`）。当前工作区的实验包在 `02_file_compression/image_compression/image_compression/`，可从该目录的 `requirements.txt` 安装依赖。
 
