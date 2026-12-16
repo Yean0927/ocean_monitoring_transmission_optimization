@@ -11,7 +11,11 @@ OCEAN_NS3 = Path(os.environ.get('OCEAN_NS3_ROOT', str(OCEAN_ROOT / 'ns-3.42'))).
 import argparse, csv, hashlib, json, math, statistics, subprocess, sys, time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from source_records import original_record_counts, split_header
 from verify_codec_sources import SOURCE_NOTE
+
+sys.path.insert(0, str(OCEAN_ROOT/'02_file_compression/weak_cpu_docker/code'))
+import text_codecs as edge
 
 HERE=Path(__file__).resolve().parent
 ROOT=OCEAN_ROOT
@@ -31,23 +35,26 @@ def percentile(values,p):
     if not values:return ''
     v=sorted(values);r=(len(v)-1)*p;i=int(r);return v[i]+(v[min(i+1,len(v)-1)]-v[i])*(r-i)
 
-def text_record_sizes(path,skip=0,encoding=None):
-    raw=path.read_bytes()
-    if encoding=='utf-16':
-        lines=raw.decode('utf-16',errors='replace').splitlines(keepends=True)[skip:]
-        return [len(line.encode('utf-16-le')) for line in lines if line.strip()]
-    return [len(line) for line in raw.splitlines(keepends=True)[skip:] if line.strip()]
+def count_range(values, unit=''):
+    if not values:
+        return '—'
+    low, high = min(values), max(values)
+    return (f'{low:,}' if low == high else f'{low:,}–{high:,}') + unit
 
 def summarize(output):
     summaries=[];by_stream=[];protocol_counts={};cfg=json.loads((args.prepared/'run-config.json').read_text())
     horizon=float(cfg['duration_s'])+float(cfg['drain_s'])
     definitions=json.loads((args.prepared/'files.json').read_text())
-    source_dir=OCEAN_DATA
-    text_dir=source_dir/"text_files" if (source_dir/"text_files").is_dir() else source_dir
-    d1_sizes=text_record_sizes(text_dir/'2020_big_buoy_weather.txt',skip=1)
-    d2_sizes=text_record_sizes(text_dir/'weather_data.txt',skip=1,encoding='utf-16')
-    d3_sizes=text_record_sizes(text_dir/'buoy_center_wave_sensor.txt',skip=2)
-    d4_lines=[line for path in sorted(text_dir.glob('*ocean_current_log-info*.log')) for line in path.read_bytes().splitlines(keepends=True)][:30]
+    text_sources = {}
+    for dataset in edge.discover_datasets(OCEAN_DATA):
+        stream = int(dataset.dataset_id[1]) - 1
+        text_sources[stream] = split_header(stream, dataset.records)
+    records_by_id = original_record_counts(definitions, text_sources)
+    d1_sizes, d2_sizes, d3_sizes = (
+        [len(row.raw) for row in text_sources[i][1] if row.text.strip()] for i in range(3)
+    )
+    d4_lines = [row.raw for row in text_sources[3][1][:30]]
+    del text_sources
     d4_raw=[len(line) for line in d4_lines if b'adcp_raw_data :' in line]
     d4_pre=[len(line) for line in d4_lines if b'adcp_preprocessing_data :' in line]
     video_sizes={item['raw_path']:item['raw_bytes'] for item in definitions if item['stream']==4}.values()
@@ -63,15 +70,30 @@ def summarize(output):
       f"表列原始/UDP {u['record_bytes']:,}/{u['udp_packet_bytes']:,} B；本地 {observed}"
       for u,observed in zip(cfg['user_rate_table'],record_size_display)
     ]
-    device_counts=['5（合并 1 路）','5（合并 1 路）','5（合并 1 路）','5（合并 1 路）','1（1 路）','1（1 路）']
     generated_by_id=Counter()
+    chunks_by_id=Counter()
     with (args.prepared/'events.tsv').open(newline='') as event_file:
         for event in csv.DictReader(event_file,delimiter='\t'):
-            generated_by_id[int(event['id'])]+=int(event['length'])
-    codec_totals=[];batch_record_counts={}
+            ident = int(event['id'])
+            generated_by_id[ident] += int(event['length'])
+            chunks_by_id[ident] += 1
+    codec_totals=[]
+    count_rows=[]
+    text_records = text_chunks = 0
     for index,stream_name in enumerate(STREAMS):
         complete=[item for item in definitions if item['stream']==index and generated_by_id[item['id']]==item['raw_bytes']]
-        batch_record_counts[stream_name]=sorted({int(item['record_count']) for item in complete})
+        for item in complete:
+            planned = item.get('chunk_count', item['record_count'])
+            if chunks_by_id[item['id']] != planned:
+                raise ValueError(f"Source chunk count mismatch for file {item['id']}")
+        records = [records_by_id[item['id']] for item in complete]
+        chunks = [chunks_by_id[item['id']] for item in complete]
+        if index < 4:
+            text_records += sum(records)
+            text_chunks += sum(chunks)
+        unit = (' 条', ' 条', ' 条', ' 行', ' 段', ' 张')[index]
+        count_rows.append(f'| {stream_name} | {len(complete):,} | {count_range(records, unit)} | '
+                          f'{sum(records):,}{unit} | {count_range(chunks)} | {sum(chunks):,} |')
         raw=sum(item['raw_bytes'] for item in complete);encoded=sum(item['encoded_bytes'] for item in complete)
         codec_totals.append(dict(stream=stream_name,complete_files=len(complete),raw_bytes=raw,encoded_bytes=encoded,encoded_over_raw=encoded/raw if raw else 0))
     write(output/'actual-codec-totals.csv',codec_totals)
@@ -202,7 +224,7 @@ def summarize(output):
       '- 模型业务特征采用文件实际字节数、1448 B 分片分布和该流实际生成率推导的名义间隔；不是瞬时 TCP 拥塞窗口的测量值。`model-inputs.json` 保存可重建的特征及逐状态预测。',
       '', '## 各类数据的生成速率', '',
       '参数表的 Mbps 列是本轮采用的总源速率目标；文本按真实输入记录的累计字节节奏控制到达时刻，图像与视频按表列频率/目标速率生成。实测平均值按 3600 s 内生成的原始字节统计，文本值包含批次表头，首末记录会带来轻微偏差。文本批次在达到最大等待时间或原始样本文件大小上限时组装，先到者触发。',
-      '', '| 流/类型 | 本轮到达节奏 | 表列大小；本地样本大小 | 目标速率 | 实测平均原始速率 | 完整压缩对象 | 表列采样频率/设备数 | 组装设置 |','|---|---|---|---:|---:|---|---|---|']
+      '', '| 流/类型 | 本轮到达节奏 | 表列大小；本地样本大小 | 目标速率 | 实测平均原始速率 | 表列采样频率/设备数 | 组装设置 |','|---|---|---|---:|---:|---|---|']
     table=cfg['user_rate_table']
     cadences=[
       '真实行长按 Mbps 目标 pacing','真实行长按 Mbps 目标 pacing',
@@ -211,18 +233,22 @@ def summarize(output):
     ]
     for i,(s,r,cadence) in enumerate(zip(STREAMS,cfg['raw_rates_mbps'],cadences)):
         bps=r*1e6/8
-        counts=batch_record_counts[s]
-        target=(f"每 {counts[0]} 条日志行合成 1 个文件" if i==3 and len(counts)==1 else
-                f"每 {counts[0]} 条记录合成 1 个文本文件" if i<4 and len(counts)==1 else
-                f"每批 {','.join(map(str,counts))} 条记录合成 1 个文本文件" if i<4 else
-                '1 个完整源视频文件' if i==4 else '1 张原始 PNG 图片')
         assembly=(f"最长等待 {cfg['text_max_wait_s'][i]:g} s；先到最大等待或原始样本文件大小" if i<4 else
                   '收齐一个视频片段后在 N1 编码' if i==4 else '单张图片到达后在 N1 编码')
-        lines.append(f'| {s} | {cadence} | {record_size_display[i]} | {table[i]["target_mbps"]:.9f} Mbps | {bps:,.3f} B/s（{r:.9f} Mbps） | {target} | {table[i]["record_period_s"]:g} s/次 × {table[i]["sensors"]} | {assembly} |')
+        lines.append(f'| {s} | {cadence} | {record_size_display[i]} | {table[i]["target_mbps"]:.9f} Mbps | {bps:,.3f} B/s（{r:.9f} Mbps） | {table[i]["record_period_s"]:g} s/次 × {table[i]["sensors"]} | {assembly} |')
     lines += ['', '设备数按参数表计入源速率，但仿真将每类聚合为一路，不为每台设备建立独立连接或队列。实际来源文件缺少足够的设备 ID，不能据此恢复每台传感器各自的内容序列。',
       '', '表内两处参数与 Mbps 列不能同时成立：D2 的 43 B×5 台÷12 s 推算为 0.000143333 Mbps，与给定 0.000028665 Mbps 相差约 5 倍；视频 4,354,778 B 每秒对应 34.838224 Mbps，与给定 1.667848 Mbps 不一致。本轮按明示 Mbps 列控制总源速率；视频按 208,481 B/s 到达，因此约每 20.9 s 收齐一段 4.35 MB 视频后交 N1 编码。',
       '', 'D4 原始日志中每个采集时刻通常有一条 adcp_raw_data 和一条 adcp_preprocessing_data 日志行；本轮按真实日志行内容生成，但通过目标 Mbps 调整到达时刻。每批记录数由组装等待和原文件大小上限决定，不等同于表中的物理观测频率。',
-      '', '组装与压缩发生在 N1，即本轮拓扑中的首个路由/缓存节点（可作为基站或观测网关建模）。N0 是模拟传感器侧的源节点：文本按单条记录、视频按字节段、图片按单张产生发送事件；记录是应用层单位，不等于一个网络包。N1 按文件 ID 和偏移重组，收齐压缩对象后才开始编码并向 N2 发送。准备阶段预先生成原始/编码产物用于仿真回放，不表示传感器在仿真中先把多条记录压缩成文件。']
+      '', '## 完整对象的原始记录数与源端分片数', '',
+      f"下表只统计源端在 {cfg['duration_s']:g} s 内完整生成的对象。一个对象对应一批文本、一段视频或一张图片。区间给出同一数据流中各完整对象的最小值和最大值。未完成对象的已生成字节仍计入送达率的分母。", '',
+      '| 流 | 完整对象数 | 每个对象的原始记录数 | 原始记录总数 | 每个对象的源端分片数 | 源端分片总数 |',
+      '|---|---:|---:|---:|---:|---:|', *count_rows,
+      '', f'D1–D4 的完整文本批次共含 **{text_records:,} 条原始记录**，对应 **{text_chunks:,} 个源端分片**。批次表头计入分片数，不计入原始记录数。D3 循环读取时，末尾无换行符的截断行单独计为一条输入记录。D4 按日志行计数，同一时刻的原始日志和预处理日志各计一行。',
+      '', '源节点 N0 按表列 UDP 载荷上限分别切分批次表头、每条记录和每个媒体文件。每个源端分片对应 `events.tsv` 中的一次生成事件。此处的分片数不含编码后的传输分片或 TCP/QUIC 重传。',
+      '', '组装与压缩发生在 N1，即本轮拓扑中的首个路由/缓存节点（可作为基站或观测网关建模）。N1 按文件 ID 和偏移重组，收齐压缩对象后才开始编码并向 N2 发送。准备阶段预先生成原始/编码产物用于仿真回放，不表示传感器在仿真中先把多条记录压缩成文件。',
+    ]
+    if any('chunk_count' not in item for item in definitions):
+        lines += ['', '归档版 `files.json` 的 `record_count` 保存了每个对象的计划分片数。本表按源文件的记录顺序还原文本记录数，逐批核对文本内容的 SHA-256，并按 `events.tsv` 统计实际生成的分片数。']
     lines += ['', '## 本轮组装文件的实际编码体积', '', '| 类别 | 完整生成的文件数 | 原始总量(MB) | 编码总量(MB) | 编码/原始 |','|---|---:|---:|---:|---:|']
     for c in codec_totals:lines.append(f"| {c['stream']} | {c['complete_files']} | {c['raw_bytes']/1e6:.3f} | {c['encoded_bytes']/1e6:.3f} | {c['encoded_over_raw']:.3f} |")
     lines += ['', '仅统计源端在 3600 s 内完整生成的文件；视频末尾不足一段的部分不计入。这里每个组装文件都使用实际编码产物计算，没有借用整个原文件的压缩比。比值大于 1 表示本轮小批次编码反而增大了传输字节量。',

@@ -101,7 +101,7 @@ def main():
     compare("完整系统文本、视频、图片送达率 (%)", full[4:], "99.927 97.913 99.862")
     if mismatches:
         raise SystemExit("与 PDF 有差异\n" + "\n".join(mismatches))
-    print(f"PASS  40 次运行，每次 {len(source)} 条记录。表 6-1、表 6-2 及以上正文数值均与 PDF 显示精度一致。")
+    print(f"PASS  40 次运行，每次 {len(source)} 条逐文件记录（含未完整生成的对象）。表 6-1、表 6-2 及以上正文数值均与 PDF 显示精度一致。")
 
 
 if __name__ == "__main__":

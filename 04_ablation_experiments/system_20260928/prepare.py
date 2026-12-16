@@ -20,6 +20,7 @@ import pandas as pd
 import pyarrow.parquet as pq
 from PIL import Image
 from xgboost import XGBClassifier
+from source_records import split_header
 from verify_codec_sources import SOURCE_NOTE
 
 HERE = Path(__file__).resolve().parent
@@ -124,14 +125,15 @@ class Preparation:
         self.measurements[str(base)]=measure
         return rp,cp,measure
 
-    def item(self, sid, raw, arrivals, deadline, ds=None, source=None):
+    def item(self, sid, raw, arrivals, deadline, *, record_count, ds=None, source=None):
         rp,cp,m=self.artifact(STREAMS[sid],raw,ds,source)
         ident=len(self.items)
+        # Both counts describe the whole object. Only in-window chunks enter events.tsv.
         item=dict(id=ident,stream=sid,raw_path=str(rp),encoded_path=str(cp),
             raw_bytes=len(raw),encoded_bytes=m['encoded_bytes'],first_s=arrivals[0][0],
             deadline_s=deadline,encode_s=m['encode_seconds'],decode_s=m['decode_seconds'],
             raw_decode_s=m['raw_decode_seconds'],algorithm=m['algorithm'],
-            integrity_scope=m['integrity_scope'],record_count=len(arrivals))
+            integrity_scope=m['integrity_scope'],record_count=record_count,chunk_count=len(arrivals))
         self.items.append(item)
         for t,offset,length in arrivals:
             if t<self.args.duration:
@@ -140,12 +142,7 @@ class Preparation:
     def text(self):
         for ds in edge.discover_datasets(OCEAN_DATA):
             sid=int(ds.dataset_id[1])-1
-            records=ds.records; prefix=[]
-            if sid==0: prefix=records[:1]; records=records[1:]
-            elif sid==1: prefix=records[:1]; records=records[1:]
-            elif sid==2:
-                while records and (records[0].text.startswith('StartTime') or records[0].text.startswith('address')):
-                    prefix.append(records[0]); records=records[1:]
+            prefix,records=split_header(sid,ds.records)
             batch=[]; times=[]; batch_start=0.
             def flush(deadline):
                 if not batch:return
@@ -168,7 +165,7 @@ class Preparation:
                     add_chunks(r.raw,offset,start_time)
                     offset+=len(r.raw)
                 newds=edge.Dataset(ds.dataset_id,ds.kind,all_records,ds.source_files,len(raw),ds.encoding)
-                self.item(sid,raw,arrivals,deadline,ds=newds)
+                self.item(sid,raw,arrivals,deadline,record_count=len(batch),ds=newds)
             size=0; i=0; t=0.
             target_bytes_per_second=TABLE_RATES_MBPS[sid]*1e6/8
             while t<self.args.duration:
@@ -205,7 +202,7 @@ class Preparation:
             for offset in range(0,len(raw),TABLE_UDP_PACKET_BYTES[5]):
                 length=min(TABLE_UDP_PACKET_BYTES[5],len(raw)-offset)
                 arrivals.append((t+(offset+length)/image_rate,offset,length))
-            self.item(5,raw,arrivals,t+self.args.image_period,source=image)
+            self.item(5,raw,arrivals,t+self.args.image_period,record_count=1,source=image)
         paths=sorted(p for p in (OCEAN_DATA/'video_samples').iterdir() if p.suffix in ('.mp4','.mkv'))
         if not paths: raise FileNotFoundError(f'No MP4 or MKV files in {OCEAN_DATA / "video_samples"}')
         t=0.;index=0;rate=self.args.video_bytes_per_second
@@ -214,7 +211,7 @@ class Preparation:
             for offset in range(0,len(raw),TABLE_UDP_PACKET_BYTES[4]):
                 length=min(TABLE_UDP_PACKET_BYTES[4],len(raw)-offset)
                 arrivals.append((t+(offset+length)/rate,offset,length))
-            self.item(4,raw,arrivals,t+len(raw)/rate,source=p)
+            self.item(4,raw,arrivals,t+len(raw)/rate,record_count=1,source=p)
             t+=len(raw)/rate;index+=1
             print('prepared video',index,p.name,flush=True)
 
