@@ -77,6 +77,8 @@ def load_log_file_rows(path, rows):
     for key, aggregate in log_runs.items():
         expected = sorted(aggregate["source_files"].split(";"))
         actual = sorted(row["source_files"] for row in details[key])
+        if len(actual) != int(aggregate.get("compression_unit_count") or len(actual)):
+            raise ValueError(f"D4 compression units do not match {detail_path} for {key}")
         if actual != expected or len(actual) != len(set(actual)):
             raise ValueError(f"Incomplete or duplicate D4 source files for {key} in {detail_path}")
     return details
@@ -107,6 +109,9 @@ def compare_measurements(path, bandwidths):
             for name in row["source_files"].split(";") if name
         }
         independent_logs = dataset == LOG_DATASET and bool(log_file_rows)
+        aggregation = "dataset"
+        if dataset == LOG_DATASET:
+            aggregation = "equal_files" if independent_logs else "aggregate"
         by_bandwidth = {bandwidth: [] for bandwidth in bandwidths}
         for algorithm, implementation in IMPLEMENTATIONS.items():
             measurements = list(algorithms.get(algorithm, {}).values())
@@ -156,7 +161,7 @@ def compare_measurements(path, bandwidths):
                     "implementation": implementation,
                     "integrity_scope": "; ".join(scopes),
                     "file_count": len(source_files),
-                    "file_aggregation": "equal_files" if independent_logs else "dataset",
+                    "file_aggregation": aggregation,
                     "expected_repeats": expected_repeats,
                     "measured_repeats": len(measurements),
                     "valid_repeats": repeat_count,
@@ -183,7 +188,11 @@ def main():
     source.add_argument("--profile", help="Run scripts/weak-cpu-text.sh with this Docker profile.")
     source.add_argument("--measurements", type=Path, nargs="+", help="Existing compression_measurements.csv files.")
     parser.add_argument("--datasets", help="Comma-separated dataset IDs for a new run.")
-    parser.add_argument("--repeats", type=int, help="Repeats per source file and codec (default: 5).")
+    parser.add_argument(
+        "--d4-mode", choices=("per-file", "aggregate"),
+        help="D4 logs: per-file for Table 4-3 (local default), aggregate for Table 4-7 (Docker default).",
+    )
+    parser.add_argument("--repeats", type=int, help="Repeats per compression unit and codec (default: 5).")
     parser.add_argument("--figures", action="store_true", help="Export report Figures 3 and 4 for one complete run.")
     parser.add_argument(
         "--bandwidths-mbps",
@@ -199,8 +208,8 @@ def main():
             raise ValueError("--bandwidths-mbps must contain positive finite numbers")
         if args.repeats is not None and args.repeats < 1:
             raise ValueError("--repeats must be at least 1")
-        if args.measurements and (args.datasets is not None or args.repeats is not None):
-            raise ValueError("--datasets and --repeats are for new measurements")
+        if args.measurements and any(v is not None for v in (args.datasets, args.repeats, args.d4_mode)):
+            raise ValueError("--datasets, --repeats and --d4-mode are for new measurements only")
         if args.figures and args.measurements and len(args.measurements) != 1:
             raise ValueError("--figures requires measurements from one run")
 
@@ -217,6 +226,7 @@ def main():
                 "--bandwidths-mbps", ",".join(str(bandwidth) for bandwidth in bandwidths),
                 "--repeats", str(args.repeats or 5),
                 "--numeric-codec-backend", "python",
+                "--d4-mode", args.d4_mode or ("per-file" if args.local else "aggregate"),
             ]
             if args.datasets is not None:
                 options.extend(["--datasets", args.datasets])

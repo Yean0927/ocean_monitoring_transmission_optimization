@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Measure each source independently. Transfer fragments are counted after compression."""
+"""Compress whole inputs, optionally combining the D4 logs before encoding."""
 
 import argparse
 import gzip
@@ -218,7 +218,7 @@ def whole_file_summary(files, packet_size):
     original_size = sum(file.raw_size_bytes for file in files)
     return {
         "dataset": files[0].dataset_id,
-        "source_files": ";".join(file.source_files[0] for file in files),
+        "source_files": ";".join(name for file in files for name in file.source_files),
         "encoding": ",".join(sorted({file.encoding for file in files})),
         "kind": files[0].kind,
         "compression_scope": "whole_file",
@@ -277,7 +277,7 @@ def measure_source_file(dataset, algorithm, repeat, args):
         result = unavailable_result(dataset.raw_size_bytes, repr(exc), status="error", integrity="fail")
     return {
         "dataset": dataset.dataset_id,
-        "source_files": dataset.source_files[0],
+        "source_files": ";".join(dataset.source_files),
         "kind": dataset.kind,
         "algorithm": algorithm,
         "input_object": algorithm_input_object(algorithm),
@@ -301,6 +301,10 @@ def main():
         help="Directory for CSV outputs.",
     )
     parser.add_argument("--datasets", default="", help="Comma-separated dataset ids to run. Empty means all discovered.")
+    parser.add_argument(
+        "--d4-mode", choices=("per-file", "aggregate"), default="aggregate",
+        help="Encode D4 logs as one input (Table 4-7, default) or independently (Table 4-3).",
+    )
     parser.add_argument(
         "--algorithms",
         default=",".join(ALGORITHMS),
@@ -337,7 +341,8 @@ def main():
         raise FileNotFoundError(f"Input directory not found: {input_dir}")
 
     datasets = defaultdict(list)
-    for file in discover_datasets(input_dir, separate_log_files=True):
+    separate_logs = args.d4_mode == "per-file"
+    for file in discover_datasets(input_dir, separate_log_files=separate_logs):
         if not selected_datasets or file.dataset_id in selected_datasets:
             datasets[file.dataset_id].append(file)
     if not datasets:
@@ -392,7 +397,8 @@ def main():
     measurement_rows = []
     log_file_measurements = []
     for dataset_id, files in datasets.items():
-        print(f"Dataset {dataset_id}: {len(files)} source file(s)")
+        source_count = sum(len(file.source_files) for file in files)
+        print(f"Dataset {dataset_id}: {source_count} source file(s), {len(files)} compression unit(s)")
         for packet_size in packet_sizes:
             summary_rows.append(whole_file_summary(files, packet_size))
         for algorithm in algorithms:
@@ -402,12 +408,14 @@ def main():
                 for packet_size in packet_sizes:
                     file_rows = [add_transfer_packet_fields(row, packet_size) for row in per_file]
                     measurement_rows.append(aggregate_file_measurements(file_rows))
-                    if files[0].kind == "ocean_current_log":
+                    if files[0].kind == "ocean_current_log" and separate_logs:
                         log_file_measurements.extend(file_rows)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     write_csv(output_dir / "packet_summary.csv", normalized_rows(summary_rows), summary_fields)
     write_csv(output_dir / "compression_measurements.csv", normalized_rows(measurement_rows), measurement_fields)
+    # Always refresh the detail files, even if empty. A later summary must
+    # never attribute an earlier per-file run to an aggregate measurement.
     write_csv(
         output_dir / "log_file_compression_measurements.csv", normalized_rows(log_file_measurements), measurement_fields,
     )

@@ -2,11 +2,18 @@
 
 本报告保留技术报告表 4-7、表 4-8 和附表 3 对应的汇总结果。原项目中未找到这些实验完整的逐次测量 CSV。下文列出的输出文件可通过复跑生成。文本采用整文件七算法对照。视频按表 4-8 的历史口径，将编码和传输相加，离线解码耗时单独记录。[普通视频实验](../video_compression/experiment_report.md)在表 4-5 中计入了解码耗时。
 
-**D4 海流日志的两种处理方式**　交付版表 4-7 中，D4 将三份日志聚合后压缩。当前七算法脚本按文件分别压缩。见[七种算法的压缩比对照](#d4-聚合压缩与逐文件平均)、[对照 CSV](results/d4_compression_ratios.csv)及[补充说明第 2 页](../../reports/实验参数与结果复核补充说明.pdf)。
+**D4 海流日志的两种处理方式**　表 4-7 将三份日志聚合后压缩，Docker 入口默认沿用此方式。表 4-3 和附表 1 采用本机逐文件压缩后等权平均。见[七种算法的压缩比对照](#d4-聚合压缩与逐文件平均)、[对照 CSV](results/d4_compression_ratios.csv)及[补充说明第 2 页](../../reports/实验参数与结果复核补充说明.pdf)。
 
 ## 1. 复现方法
 
 [七种文本算法的复现步骤](../text_compression/README.md)给出镜像构建、低配和不限额容器及汇总方法。文本比较使用 2、4、10 Mbps，计入压缩、传输与解压时间。低内存退出记录可分别用 `bash scripts/weak-cpu-text.sh 4C-0.2V` 和 `bash scripts/weak-cpu-text.sh 4C-0.4V` 检查。退出码与宿主机及容器运行环境有关。
+
+在同一 Docker 档位比较两种处理方式时，可分别运行下列命令。每次运行写入独立目录。
+
+```bash
+bash scripts/text-compression.sh --profile 4C-0.8V --datasets D4_ocean_current_log --d4-mode aggregate
+bash scripts/text-compression.sh --profile 4C-0.8V --datasets D4_ocean_current_log --d4-mode per-file
+```
 
 视频的八个容器档需要 Docker 提供足够的逻辑 CPU，最大配置为 10 核。不限额视频基线在宿主机运行。准备九个原始视频并构建上述镜像后，在仓库根目录执行下列命令。
 
@@ -60,6 +67,8 @@ done
 
 ### 2.2 文本压缩 Docker 规格
 
+**与交付版第 11 页第 4.5 节的差异**　PDF 将后续文本实验的内存统一写为 2 GB。按历史实验记录，完成测试的四个受限档中，0.20、0.40、0.80 vCPU 使用 2 GB，**1.60 vCPU 使用 4 GB**。[启动脚本](../../scripts/weak-cpu-text.sh)沿用这一配置。比较 0.80 与 1.60 vCPU 时，CPU 配额和内存上限同时变化，不能将耗时差异完全归因于 CPU 配额。表 4-7 的历史选型保持原值。
+
 | Docker规格 | 对应环境 | CPU quota / 内存限制 | 状态 | 输出结果 |
 |---|---|---|---|---|
 | Host-16C-unlimitedV | Docker 基线 | 不限制 CPU 和内存 | 完成 | 140 条压缩测量，420 条端到端结果 |
@@ -88,7 +97,7 @@ done
 | 10C-8V | 10 核  | 8.00 vCPU | 约 80ms/核/100ms | 4GB |
 | 10C-10V | 10 核  | 10.00 vCPU | 约 100ms/核/100ms | 4GB |
 
-归档说明曾记录 `4C-4V` 的 CPU 时间配额为 6.40 vCPU，但缺少原始 Docker 配置文件核对。此处保留表 4-8 的标签，当前启动脚本按 4 核、4.00 vCPU 运行。文本 `4C-1.6V` 使用历史配置的 4 GB，另外三个完成档为 2 GB。
+归档说明曾记录 `4C-4V` 的 CPU 时间配额为 6.40 vCPU，但缺少原始 Docker 配置文件核对。此处保留表 4-8 的标签，当前启动脚本按 4 核、4.00 vCPU 运行。
 
 ## 3. 数据集与算法
 
@@ -210,7 +219,9 @@ done
 
 **复核方法**　按算法和文件名分组读取 [105 条逐次测量](../text_compression/results/log_file_compression_measurements.csv) 的 `compression_ratio`，按上文顺序取均值。也可在[汇总表](../text_compression/results/docker_codec_comparison.csv)中筛选 `dataset=D4_ocean_current_log`、`file_aggregation=equal_files`，核对 `mean_compression_ratio`。三档带宽共用相同的压缩结果。直接将三个文件的压缩字节数相加再除以原始总字节数会得到按文件大小加权的压缩比。
 
-[当前测量程序](code/run_whole_file_compression_experiment.py)以 `separate_log_files=True` 分别处理日志。按本报告第 1 节复跑时，D4 采用逐文件方式。原表各档位的选型请查第 4.1.1–4.1.5 节。
+[测量程序](code/run_whole_file_compression_experiment.py)在 `aggregate` 模式下按文件名顺序合并三份日志，共 876 行、7,073,108 B。每次重复只编码一个输入，汇总表标记为 `file_aggregation=aggregate`。在 `per-file` 模式下，每次重复分别编码三个输入，汇总表标记为 `equal_files`。两种方式均在压缩后按 4096 B 统计分片。
+
+**复跑说明**　本机用 Python 时序编码器对两种模式各测五次。七种算法的逐文件平均压缩比均与上表末列吻合。聚合压缩比按历史表保留三位小数时，五种算法与历史值一致，Gorilla、Chimp 分别测得 0.132、0.086，历史值为 0.131、0.085。时序编码器的封装格式会影响压缩字节数，现有归档不足以确定这两项差异的成因。上表保留历史 Docker 记录，表 4-7 的选型见第 4.1.1–4.1.5 节。
 
 
 ### 4.2 视频压缩实验结果

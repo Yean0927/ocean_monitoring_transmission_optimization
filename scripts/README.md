@@ -31,11 +31,13 @@ bash scripts/protocol-model-training.sh --input "$out/train/jittered-training-sa
 docker build -t ocean-weak-cpu:local -f scripts/weak-cpu.Dockerfile 02_file_compression/weak_cpu_docker/code
 for profile in host 4C-0.2V-2GB 4C-0.4V-2GB 4C-0.8V 4C-1.6V
 do
-  bash scripts/text-compression.sh --profile "$profile"
+  bash scripts/text-compression.sh --profile "$profile" --d4-mode aggregate
 done
 ```
 
-[文本复现说明](../02_file_compression/text_compression/README.md)包含本机复测、图 3 和图 4 的绘制及已有测量汇总。仅需启动单个容器时可用 `bash scripts/weak-cpu-text.sh 4C-0.8V`。原报告中的 512 MB 和 1 GB 退出记录对应 `4C-0.2V`、`4C-0.4V`，请勿将其作为 2 GB 完成档。
+[文本复现说明](../02_file_compression/text_compression/README.md)包含两种 D4 模式、图 3 和图 4 的绘制及已有测量汇总。Docker 的 `--profile` 和 `bash scripts/weak-cpu-text.sh 4C-0.8V` 默认将三份日志聚合后压缩。表 4-3 和附表 1 用 `bash scripts/text-compression.sh --local --d4-mode per-file` 按文件分别压缩并等权平均。
+
+**文本容器内存**　PDF 第 4.5 节写后续实验统一为 2 GB。历史配置和当前脚本中，`4C-1.6V` 为 **4 GB**，0.20、0.40、0.80 vCPU 三个完成档为 2 GB。原始低内存退出记录对应 `4C-0.2V`（512 MB）、`4C-0.4V`（1 GB）。详见[历史配置对照](../02_file_compression/weak_cpu_docker/experiment_report_without_decode.md#22-文本压缩-docker-规格)。
 
 ### 补充实验　先分片后压缩
 

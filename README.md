@@ -21,11 +21,11 @@
 
 ## 七算法文本实验
 
-在仓库根目录运行。数据集包括三份气象及波浪表和三份海流日志。Docker 和本机复测共用一套整文件实现，比较 LZ4、ZSTD-3、Gzip、Gorilla、Chimp、Parquet+ZSTD 和 Parquet+Snappy。每份文件独立测五次，D4 三份日志等权汇总。4096 B 用于统计压缩后的传输分片数量。
+在仓库根目录运行。数据集包括三份气象及波浪表和三份海流日志。Docker 和本机复测共用一套整文件实现，比较 LZ4、ZSTD-3、Gzip、Gorilla、Chimp、Parquet+ZSTD 和 Parquet+Snappy。每种算法重复五次，压缩后按 4096 B 统计传输分片。D1–D3 各自独立压缩。D4 在 `--local` 下默认逐文件压缩并等权平均（表 4-3），在 `--profile` 下默认合并三份日志后压缩（表 4-7）。可用 [`--d4-mode` 切换](02_file_compression/text_compression/README.md#d4-海流日志)。
 
 ```bash
 docker build -t ocean-weak-cpu:local -f scripts/weak-cpu.Dockerfile 02_file_compression/weak_cpu_docker/code
-bash scripts/text-compression.sh --profile 4C-0.8V
+bash scripts/text-compression.sh --profile 4C-0.8V --d4-mode aggregate
 ```
 
 结果保存在 `runs/text-seven-codecs.*/`。先看 `docker_codec_comparison.csv` 中的 84 组结果，再看 `best_algorithm_by_mean.csv` 中的 12 项选型。表 4-3 使用本机复测数据，表 4-7 使用 x86 主机的容器实验。

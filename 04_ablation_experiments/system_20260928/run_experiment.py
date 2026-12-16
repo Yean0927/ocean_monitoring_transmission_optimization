@@ -66,10 +66,6 @@ def summarize(output):
       f"按整段压缩；{len(video_sizes)} 个样本原片 {min(video_sizes)/1e6:.2f}–{max(video_sizes)/1e6:.2f} MB/段",
       f"{cfg.get('image_representative_bytes',258715):,} B/张",
     ]
-    record_size_display=[
-      f"表列原始/UDP {u['record_bytes']:,}/{u['udp_packet_bytes']:,} B；本地 {observed}"
-      for u,observed in zip(cfg['user_rate_table'],record_size_display)
-    ]
     generated_by_id=Counter()
     chunks_by_id=Counter()
     with (args.prepared/'events.tsv').open(newline='') as event_file:
@@ -142,7 +138,7 @@ def summarize(output):
     (output/'protocol-counts.json').write_text(json.dumps(protocol_counts,indent=2))
     def fmt(x):return '—' if x=='' else f'{x:.2f}'
     lines=['# XGBoost、真实文件压缩和 Priority-MaxF 系统消融','',
-      '本组的八种配置共用同一套源事件与链路时序。按设定的总源速率调度各流，单种子结果见下表。',
+      '本报告列出单个随机种子下的八组系统消融结果。八组共用第六章的源事件与链路时序。各流的实际调度方式和历史参考参数见下文「各类数据的生成速率」。',
       '', '| 组别 | 数据成功送达率 | 已确认永久丢失率 | 截止时待完成率 | 全样本受限平均送达时间(s) |',
       '|---|---:|---:|---:|---:|']
     for r in summaries:lines.append(f"| {r['variant']} | {r['success_delivery_pct']:.2f}% | {r['loss_pct']:.2f}% | {r['pending_pct']:.2f}% | {fmt(r['restricted_mean_delivery_time_s'])} |")
@@ -211,8 +207,8 @@ def summarize(output):
       '- 三种真实协议：ns-3.42 TCP CUBIC、TCP BBR，以及 SIGNET 的 QUIC BBR 模块。不会把某协议预测替换成另一协议或吞吐系数。各协议模块版本与补丁见实验目录。QUIC 接收端会经同一链路显式请求缺失的流字节，发送端把历史载荷放入调度器的重传优先队列，仍受 QUIC 拥塞窗口和实际瓶颈链路约束；这是非标准 QUIC 可靠性扩展。BBR 算法未改，但本轮不能直接视为第一阶段或标准 QUIC 的传输性能。',
       '- 拓扑 N0—N1—N2—N3：N0→N1 为固定 TCP CUBIC 的 100 Mbps 接入；N1 为应用网关，收齐原始文件并校验后开始编码；N1→N2 为 2 Mbps 瓶颈；N2→N3 为 100 Mbps。接入/出口传播延迟 0 ms，瓶颈传播延迟为时序 RTT/2，双向独立按每个当前状态的概率丢包。',
       f'- 链路采用第一阶段 seed=31、0.5 min 间隔的 121 个原始状态，逐状态更新，无均值替代。源数据生成于前 {horizon:g} s；本报告只计入该截止时刻的结果。',
-      '- 组装：D1/D2/D3/D4 最长等待为 120/300/1/1800 s，原文件大小为大小上限。文本保留本地真实行内容与行长，按每流目标 Mbps 对累计原始字节节奏调度，源文件耗尽后循环回放；表头按批次携带。5 个文本传感器按给定的 Mbps 合并为每类 1 路总源流，没有单独建立每台传感器的连接或队列。',
-      '- 图片：九图原始大小中位数对应的真实 PNG（258715 B），每 5 s 一张；JPEG-Q75-optimize 是本轮候选配置，没有声称最优。视频：九个实际文件顺序循环，按 1.667848 Mbps（208481 B/s）送入 N1，收齐一个完整源片段后编码；本轮沿用既有 2 Mbps 配置的 S1/S2 文件选择。',
+      '- D1–D4 每类文本各用一路源流。原文件循环读取，每批携带相应表头。达到最长等待时间或原始样本文件大小上限时组装，以先满足的条件为准。',
+      f"- 图片选用九张 PNG 中大小居中的一张（{cfg.get('image_representative_bytes',258715):,} B），每 {cfg['image_period_s']:g} s 一张。JPEG-Q75-optimize 为预设配置。视频按顺序循环读取九个源文件，以 {cfg['video_bytes_per_second']:,} B/s 送入 N1，收齐整段后按既有 2 Mbps 配置采用 S1 或 S2 编码。",
       '- ' + SOURCE_NOTE,
       '- 本组使用 `prepared/codec-measurements.json` 记录的实测载荷大小及处理时间。',
       '- 系统实验的文本编码采用 D1/D3 Parquet+ZSTD level 6，D2 gzip level 6，D4 Chimp 语义 ADCP、1024 行分段的 Python 实现。耗时随准备输入的机器和编码器版本变化。',
@@ -223,28 +219,34 @@ def summarize(output):
       '- 每个待服务文件在发送开始时按该时刻状态选择协议，并在文件传输期间保持协议。为避免跨语言调用延迟，先对每个文件、每个可能链路状态用完整模型推理，仿真时读取当前状态的精确预测；这不是锚点吞吐查表。链路物理状态会在传输期间持续更新。',
       '- 模型业务特征采用文件实际字节数、1448 B 分片分布和该流实际生成率推导的名义间隔；不是瞬时 TCP 拥塞窗口的测量值。`model-inputs.json` 保存可重建的特征及逐状态预测。',
       '', '## 各类数据的生成速率', '',
-      '参数表的 Mbps 列是本轮采用的总源速率目标；文本按真实输入记录的累计字节节奏控制到达时刻，图像与视频按表列频率/目标速率生成。实测平均值按 3600 s 内生成的原始字节统计，文本值包含批次表头，首末记录会带来轻微偏差。文本批次在达到最大等待时间或原始样本文件大小上限时组装，先到者触发。',
-      '', '| 流/类型 | 本轮到达节奏 | 表列大小；本地样本大小 | 目标速率 | 实测平均原始速率 | 表列采样频率/设备数 | 组装设置 |','|---|---|---|---:|---:|---|---|']
+      '### 第六章实际调度与实测速率', '',
+      f"第六章按文件组装数据，使用独立的源事件清单。第五章表 5-1 用于分块缓存实验。下表按本轮 {cfg['duration_s']:g} s 内实际生成的原始字节数计算平均速率，包含文本批次表头和未完成对象已生成的部分。", '',
+      '| 流 | 实际调度方式 | 本地样本大小 | 目标速率 | 实测平均原始速率 | 组装设置 |','|---|---|---|---:|---:|---|']
     table=cfg['user_rate_table']
-    cadences=[
-      '真实行长按 Mbps 目标 pacing','真实行长按 Mbps 目标 pacing',
-      '真实行长按 Mbps 目标 pacing','真实行长按 Mbps 目标 pacing',
-      f"按 {cfg['video_bytes_per_second']:,} B/s 字节 pacing",f"1 张/{cfg['image_period_s']:g} s",
+    cadences = ['按实际行长和目标速率'] * 4 + [
+      f"以 {cfg['video_bytes_per_second']:,} B/s 循环读取原片", f"每 {cfg['image_period_s']:g} s 一张",
     ]
     for i,(s,r,cadence) in enumerate(zip(STREAMS,cfg['raw_rates_mbps'],cadences)):
         bps=r*1e6/8
-        assembly=(f"最长等待 {cfg['text_max_wait_s'][i]:g} s；先到最大等待或原始样本文件大小" if i<4 else
+        assembly=(f"最长等待 {cfg['text_max_wait_s'][i]:g} s" if i<4 else
                   '收齐一个视频片段后在 N1 编码' if i==4 else '单张图片到达后在 N1 编码')
-        lines.append(f'| {s} | {cadence} | {record_size_display[i]} | {table[i]["target_mbps"]:.9f} Mbps | {bps:,.3f} B/s（{r:.9f} Mbps） | {table[i]["record_period_s"]:g} s/次 × {table[i]["sensors"]} | {assembly} |')
-    lines += ['', '设备数按参数表计入源速率，但仿真将每类聚合为一路，不为每台设备建立独立连接或队列。实际来源文件缺少足够的设备 ID，不能据此恢复每台传感器各自的内容序列。',
-      '', '表内两处参数与 Mbps 列不能同时成立：D2 的 43 B×5 台÷12 s 推算为 0.000143333 Mbps，与给定 0.000028665 Mbps 相差约 5 倍；视频 4,354,778 B 每秒对应 34.838224 Mbps，与给定 1.667848 Mbps 不一致。本轮按明示 Mbps 列控制总源速率；视频按 208,481 B/s 到达，因此约每 20.9 s 收齐一段 4.35 MB 视频后交 N1 编码。',
-      '', 'D4 原始日志中每个采集时刻通常有一条 adcp_raw_data 和一条 adcp_preprocessing_data 日志行；本轮按真实日志行内容生成，但通过目标 Mbps 调整到达时刻。每批记录数由组装等待和原文件大小上限决定，不等同于表中的物理观测频率。',
+        lines.append(f'| {s} | {cadence} | {record_size_display[i]} | {table[i]["target_mbps"]:.9f} Mbps | {bps:,.3f} B/s（{r:.9f} Mbps） | {assembly} |')
+    lines += ['', '### 第六章独立的历史参考参数', '',
+      '下表取自第六章 `prepared/run-config.json` 的 `user_rate_table`。记录大小、周期和设备数仅供追溯。各流的分片上限用于切分数据，实际到达时刻见 `events.tsv`。', '',
+      '| 流 | 参考记录大小（B） | 参考周期（s） | 参考设备数 | 源端分片上限（B） |',
+      '|---|---:|---:|---:|---:|']
+    for u in table:
+        lines.append(f'| {u["stream"]} | {u["record_bytes"]:,} | {u["record_period_s"]:g} | {u["sensors"]} | {u["udp_packet_bytes"]:,} |')
+    lines += ['',
+      f"- **D2 气象记录**　第五章表 5-1 设为每 12 s 生成 43 B。第六章按实际行长和整路目标速率 {table[1]['target_mbps']:.9f} Mbps 计算到达时刻，设备数不再乘入速率。",
+      f"- **V1 视频**　第五章表 5-1 设为每秒生成一条 208,481 B 的记录。第六章按 `video_bytes_per_second` 设定的 {cfg['video_bytes_per_second']:,} B/s 读取原片，收齐一段所需的时间取决于文件实际大小。历史参考值 {table[4]['record_bytes']:,} B 不用于确定每秒生成量。",
+      '- **D4 海流日志**　同一采集时刻通常有一行 `adcp_raw_data` 和一行 `adcp_preprocessing_data`。每批记录数由组装等待时间和原文件大小上限决定。',
       '', '## 完整对象的原始记录数与源端分片数', '',
       f"下表只统计源端在 {cfg['duration_s']:g} s 内完整生成的对象。一个对象对应一批文本、一段视频或一张图片。区间给出同一数据流中各完整对象的最小值和最大值。未完成对象的已生成字节仍计入送达率的分母。", '',
       '| 流 | 完整对象数 | 每个对象的原始记录数 | 原始记录总数 | 每个对象的源端分片数 | 源端分片总数 |',
       '|---|---:|---:|---:|---:|---:|', *count_rows,
       '', f'D1–D4 的完整文本批次共含 **{text_records:,} 条原始记录**，对应 **{text_chunks:,} 个源端分片**。批次表头计入分片数，不计入原始记录数。D3 循环读取时，末尾无换行符的截断行单独计为一条输入记录。D4 按日志行计数，同一时刻的原始日志和预处理日志各计一行。',
-      '', '源节点 N0 按表列 UDP 载荷上限分别切分批次表头、每条记录和每个媒体文件。每个源端分片对应 `events.tsv` 中的一次生成事件。此处的分片数不含编码后的传输分片或 TCP/QUIC 重传。',
+      '', '源节点 N0 按各流的源端分片上限分别切分批次表头、每条记录和每个媒体文件。每个源端分片对应 `events.tsv` 中的一次生成事件。此处的分片数不含编码后的传输分片或 TCP/QUIC 重传。',
       '', '组装与压缩发生在 N1，即本轮拓扑中的首个路由/缓存节点（可作为基站或观测网关建模）。N1 按文件 ID 和偏移重组，收齐压缩对象后才开始编码并向 N2 发送。准备阶段预先生成原始/编码产物用于仿真回放，不表示传感器在仿真中先把多条记录压缩成文件。',
     ]
     if any('chunk_count' not in item for item in definitions):
